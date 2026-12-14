@@ -1,6 +1,6 @@
 {
   "name": "chronocraft-desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,7 +16,8 @@
     "test:research": "node --test tools/test_*.mjs",
     "test:python": "python3 -m unittest discover -s tools -p 'test_*.py'",
     "test:desktop": "node --test tests/desktop/*.test.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:native": "cd src-tauri && cargo test"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

@@ -14,7 +14,7 @@ React, TypeScript (strict), Vite, Tauri, Tailwind CSS, a local conversion engine
 
 ## Current status
 
-The repository currently contains engineering-research tools and an offline HTML Studio prototype. The official Heritage ZAB was displayed on the GTR 2 through the official QR workflow. Independent conversion and direct ChronoCraft installation remain unvalidated. The new D1 desktop foundation is in src/ and src-tauri/. No verified macOS build or Bluetooth installer yet.
+The repository currently contains engineering-research tools and an offline HTML Studio prototype. The official Heritage ZAB was displayed on the GTR 2 through the official QR workflow. Independent conversion and direct ChronoCraft installation remain unvalidated. The new D1 desktop foundation is in src/ and src-tauri/. Desktop 0.2 adds read-only Bluetooth discovery and an experimental conversion lab with native BIN export. No verified macOS build or Bluetooth installer yet.
 
 ## Launch the desktop foundation
 

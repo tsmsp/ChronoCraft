@@ -1,0 +1,17 @@
+export interface ReferencePackage { dial: Uint8Array; source: Uint8Array }
+export interface ConversionPlan {
+  resolution: number;
+  background: number;
+  pairs: { kind: 'hour'|'minute'|'second'; x: number; y: number; base: number; count: number; width: number; height: number; spacing: number }[];
+  separator: { x: number; y: number; base: number } | null;
+  omitted: string[];
+  resources: number;
+}
+export interface ConversionResult {
+  source: Uint8Array;
+  preview: { name: string; width: number; height: number; rgba: Uint8ClampedArray };
+  report: { experimental: true; deviceValidated: false; sourceModel: string; targetModel: string; converted: string[]; separator: boolean; omitted: string[]; resources: number; referenceIdentityRetained: true; bytes: number; decodedMatchesDial: true };
+}
+export function readReferencePackage(bytes: Uint8Array): Promise<ReferencePackage>;
+export function inspectConversionInput(bytes: Uint8Array): ConversionPlan;
+export function convertWatchBinary(bytes: Uint8Array, reference: ReferencePackage, options?: { allowPartial?: boolean }): ConversionResult;

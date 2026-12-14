@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { WatchFace } from '../../domain/watch-face';
+import { ConversionPanel } from '../conversion/ConversionPanel';
 import { downloadOriginal, importWatchFaces } from '../../services/watch-import';
 
 export function WatchLibrary() {
@@ -45,6 +46,7 @@ export function WatchLibrary() {
         </>}
       </aside>
     </div>
+    <ConversionPanel face={face} />
     {warnings.length > 0 && <details className="warnings"><summary>{warnings.length} import notice(s)</summary><ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></details>}
   </section>;
 }

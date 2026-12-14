@@ -7,7 +7,7 @@ const MAX_LIBRARY = 128 * 1024 * 1024;
 const MAX_ITEMS = 128;
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-async function preview(asset: RecoveredAsset): Promise<string> {
+export async function previewAsset(asset: RecoveredAsset): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = asset.width;
   canvas.height = asset.height;
@@ -51,7 +51,7 @@ export async function importWatchFaces(files: File[], previous: WatchFace[]): Pr
           compatibility = assessWatchPackage(rec);
           const chosen = choosePackagePreview(rec);
           if (!chosen) throw new Error('No recognized preview or background');
-          previewUrl = await preview(chosen.asset);
+          previewUrl = await previewAsset(chosen.asset);
           previewKind = chosen.complete ? 'embedded' : 'partial';
         } catch (error) { diagnostic = error instanceof Error ? error.message : String(error); }
         if (budget + pkg.original.length + (previewUrl?.length ?? 0) > MAX_LIBRARY) {
