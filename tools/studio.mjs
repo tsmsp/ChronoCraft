@@ -6,11 +6,12 @@ import { image } from './preview_complications.mjs';
 import { validateProject, editLayers } from './layer_model.mjs';
 import { normalizeRecipe, recipeGeometry, drawRecipe, materialStops, materialPaint, paintTexture, paintBevel } from './design_engine.mjs';
 
+import { HOME, WORKSPACE_CSS } from './workspace_ui.mjs';
 import { digitalThemes, normalizeDigital, digitalText, drawSegments, drawDigital, digitalDefaults, digitalPreset } from './digital_engine.mjs';
 
 function studioClient(initial) {
   const $=id=>document.getElementById(id);
-  let project=structuredClone(initial),selected=project.layers[0]?.id,history=[],serial=0,drag=null;
+  let project=structuredClone(initial),baseline=structuredClone(initial),selected=project.layers[0]?.id,history=[],serial=0,drag=null,started=false,dirty=false,showMarker=true;
   const state={hour:10,minute:10,second:32,battery:75,stepsGoalPercent:65,steps:6543,heartRate:72,date:new Date().toISOString().slice(0,10)};
   const stage=$('stage'), layer=()=>project.layers.find(l=>l.id===selected);
   const inputs=Object.fromEntries(['cx','cy','px','py'].map(k=>[k,$(k)]));
@@ -20,7 +21,7 @@ function studioClient(initial) {
   function remember(p){history.push(p);if(history.length>100)history.shift();}
   const digitalCache=new Map();
   function render(){
-    $('background').src=project.background.url;
+    if($('background').getAttribute('src')!==project.background.url)$('background').src=project.background.url;
     const existing=new Map(Array.from(stage.querySelectorAll('img[data-layer]')).map(el=>[el.dataset.layer,el]));
     for(const id of digitalCache.keys())if(!project.layers.some(l=>l.id===id&&l.digital))digitalCache.delete(id);
     for(const l of project.layers){
@@ -40,9 +41,10 @@ function studioClient(initial) {
       stage.insertBefore(el,$('marker'));
     }
     for(const el of existing.values())el.remove();
-    const l=layer();$('marker').hidden=!l;
+    const l=layer();$('marker').hidden=!l||!showMarker;
     if(l)Object.assign($('marker').style,{left:l.center.x/454*100+'%',top:l.center.y/454*100+'%'});
     $('undo').disabled=!history.length;
+    $('projectTitle').textContent=project.name||'Untitled project';
   }
   function inspector(){
     const l=layer(),i=project.layers.indexOf(l);
@@ -59,13 +61,14 @@ function studioClient(initial) {
     $('down').disabled=!l||i===0;
     $('layers').replaceChildren();
     for(const v of [...project.layers].reverse()){
-      const b=document.createElement('button');b.textContent=(v.visible?'':'[Hidden] ')+v.name;b.setAttribute('aria-pressed',String(v.id===selected));b.onclick=()=>{selected=v.id;refresh();};$('layers').append(b);
+      const b=document.createElement('button');const thumb=document.createElement('img');thumb.className='layer-thumb';thumb.src=v.url;thumb.alt='';const label=document.createElement('span');label.className='layer-label';label.textContent=v.name;const type=document.createElement('span');type.className='layer-type';type.textContent=!v.visible?'hidden':v.digital?'LCD':v.source==='static'?'IMG':'HAND';b.append(thumb,label,type);b.setAttribute('aria-pressed',String(v.id===selected));b.onclick=()=>{selected=v.id;refresh();};$('layers').append(b);
     }
     $('count').textContent=project.layers.length+' / 64';
+    $('emptyLayers').hidden=project.layers.length>0;
   }
   function refresh(){inspector();render();}
   function change(action,select=selected,record=true){
-    try{const next=editLayers(project,action);if(record)remember(project);project=next;selected=project.layers.some(l=>l.id===select)?select:project.layers.at(-1)?.id;$('status').textContent='Unsaved changes';refresh();return true;}
+    try{const next=editLayers(project,action);if(record)remember(project);project=next;dirty=true;selected=project.layers.some(l=>l.id===select)?select:project.layers.at(-1)?.id;$('status').textContent='Unsaved changes';refresh();return true;}
     catch(e){$('status').textContent=e.message;refresh();return false;}
   }
   for(const input of Object.values(inputs))input.onchange=()=>{
@@ -81,7 +84,7 @@ function studioClient(initial) {
   $('down').onclick=()=>change({type:'move',id:selected,delta:-1});
   $('add').onclick=()=>{
     const l=(layer()?.digital?null:layer())??project.layers.find(v=>!v.digital);
-    if(!l){$('import').click();return;}
+    if(!l){openDesigner(false,'hand');return;}
     const id=newId();
     change({type:'add',layer:{...structuredClone(l),id,name:'New pointer',source:'second',visible:true,center:{x:227,y:227}}},id);
   };
@@ -111,15 +114,20 @@ function studioClient(initial) {
     return normalizeRecipe(r);
   }
   function updateDesign(){
+    const hand=$('design-kind').value==='hand',scale=$('design-kind').value==='scale';
+    for(const k of ['length','width','shape'])$('design-'+k).closest('label').hidden=!hand;
+    for(const k of ['ticks','numbers'])$('design-'+k).closest('label').hidden=hand;
+    $('design-size').closest('label').hidden=hand||$('design-kind').value==='dial';
+    for(const k of ['textureStrength','bevel'])$('design-'+k).closest('label').hidden=scale||(hand&&k==='bevel');
     try{
       const recipe=readRecipe(),canvas=$('design-preview'),g=drawRecipe(canvas,recipe);
       generated={...g,recipe,url:canvas.toDataURL('image/png')};
       $('design-status').textContent=g.width+' × '+g.height+' px';$('design-apply').disabled=false;
     }catch(e){generated=null;$('design-status').textContent=e.message;$('design-apply').disabled=true;}
   }
-  function openDesigner(revise){
+  function openDesigner(revise,kind){
     editing=revise?layer()?.id:null;
-    const source=revise?layer()?.recipe:defaults;
+    const source=revise?layer()?.recipe:{...defaults,kind:kind??defaults.kind};
     if(!source)return;
     let recipe;try{recipe=normalizeRecipe(source);}catch(e){$('status').textContent=e.message;return;}
     for(const k of designKeys)$('design-'+k).value=recipe[k];
@@ -163,6 +171,8 @@ function studioClient(initial) {
     return {...g,url:canvas.toDataURL('image/png'),digital:r};
   }
   function updateDigital(){
+    const kind=$('digital-kind').value;
+    for(const [k,visible] of [['clockFormat',kind==='digital-time'],['seconds',kind==='digital-time'],['binding',kind==='segment-display'],['dateFormat',kind==='digital-date'],['text',['digital-label','status-icon'].includes(kind)]])$('digital-'+k).closest('label').hidden=!visible;
     try{const r=readDigital(),canvas=$('digital-preview'),g=drawDigital(canvas,r,state);digitalGenerated={...g,url:canvas.toDataURL('image/png'),digital:r};$('digital-status').textContent=g.width+' × '+g.height+' px';$('digital-apply').disabled=false;}
     catch(e){digitalGenerated=null;$('digital-status').textContent=e.message;$('digital-apply').disabled=true;}
   }
@@ -177,19 +187,69 @@ function studioClient(initial) {
     if(previous&&previous.width===a.width&&previous.height===a.height)l.pivot=previous.pivot;
     if(change(previous?{type:'replace',id,layer:l}:{type:'add',layer:l},id))dd.close();else $('digital-status').textContent=$('status').textContent;
   };
+  function blankProject(name){
+    const canvas=document.createElement('canvas');canvas.width=454;canvas.height=454;const c=canvas.getContext('2d');c.fillStyle='#10151b';c.fillRect(0,0,454,454);
+    return {format:'chronocraft-studio-v2',name,canvas:{width:454,height:454},background:{width:454,height:454,url:canvas.toDataURL('image/png')},layers:[]};
+  }
+  function presetProject(key,base){
+    const spec=digitalPreset(key),next=spec.hybrid?structuredClone(base):blankProject(spec.title);
+    if(!spec.hybrid){
+      const canvas=document.createElement('canvas');canvas.width=454;canvas.height=454;const c=canvas.getContext('2d');
+      c.fillStyle='#14191d';c.fillRect(0,0,454,454);c.beginPath();c.arc(227,227,214,0,Math.PI*2);c.strokeStyle='#576069';c.lineWidth=4;c.stroke();
+      next.background={width:454,height:454,url:canvas.toDataURL('image/png')};
+    }else next.name=spec.title;
+    const ids=new Set(next.layers.map(l=>l.id));
+    for(const component of spec.components){let id;do{id='preset-'+(++serial);}while(ids.has(id));ids.add(id);next.layers.push({...digitalAsset(component.recipe),id,name:component.name,source:'static',visible:true,center:component.center});}
+    return validateProject(next);
+  }
+  function showWorkspace(){
+    started=true;$('home').hidden=true;$('workspace').hidden=false;$('resume').hidden=false;refresh();fitCanvas();
+  }
+  function launch(next){
+    if(started&&dirty&&!window.confirm('Replace the current workspace? Export your JSON first if you want to keep it.'))return false;
+    project=validateProject(next);baseline=structuredClone(project);history=[];dirty=false;selected=project.layers[0]?.id;
+    $('status').textContent='Project ready';showWorkspace();return true;
+  }
+  $('homeButton').onclick=()=>{$('workspace').hidden=true;$('home').hidden=false;};
+  $('resume').onclick=showWorkspace;$('homeOpen').onclick=()=>$('openProject').click();
+  for(const button of document.querySelectorAll('[data-start]'))button.onclick=()=>{const kind=button.dataset.start;if(launch(blankProject('Untitled '+kind)))$('status').textContent='Blank '+kind+' project ready';};
+  const cards=[{key:'panda',name:initial.name||'Panda Heritage',category:'analog',description:'Bundled project'},{key:'retro',name:'Retro LCD Classic',category:'digital',description:'Vintage LCD'},{key:'sport',name:'Sport Digital',category:'digital',description:'Tactical display'},{key:'databank',name:'Data Bank',category:'digital',description:'Amber LCD'},{key:'led',name:'Vintage LED',category:'digital',description:'Red segments'},{key:'minimal',name:'Minimal Digital',category:'digital',description:'Clean typography'},{key:'hybrid',name:'Ana-Digi Utility',category:'hybrid',description:'Hands + LCD'}];
+  async function thumbnail(canvas,p){
+    canvas.width=454;canvas.height=454;const c=canvas.getContext('2d');c.save();c.beginPath();c.arc(227,227,226,0,Math.PI*2);c.clip();
+    async function load(url){const img=new Image();img.src=url;await img.decode();return img;}
+    c.drawImage(await load(p.background.url),0,0,454,454);
+    for(const l of p.layers){if(!l.visible)continue;const img=await load(l.url);c.save();c.translate(l.center.x,l.center.y);c.rotate((l.source==='static'?0:angleFor(l.source,state))*Math.PI/180);c.drawImage(img,-l.pivot.x,-l.pivot.y,l.width,l.height);c.restore();}
+    c.restore();
+  }
+  for(const card of cards){
+    const btn=document.createElement('button');btn.className='template-card';btn.dataset.category=card.category;
+    const canvas=document.createElement('canvas'),meta=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('small');meta.className='template-meta';title.textContent=card.name;desc.textContent=card.description;meta.append(title,desc);btn.append(canvas,meta);$('gallery').append(btn);
+    const build=()=>card.key==='panda'?structuredClone(initial):presetProject(card.key,initial);
+    btn.onclick=()=>{try{launch(build());}catch(e){$('homeStatus').textContent=e.message;}};
+    Promise.resolve().then(()=>thumbnail(canvas,build())).catch(()=>{meta.append(document.createTextNode(' · Preview unavailable'));});
+  }
+  for(const b of $('templateFilters').querySelectorAll('button'))b.onclick=()=>{
+    for(const el of $('templateFilters').querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));
+    for(const el of $('gallery').children)el.hidden=b.dataset.filter!=='all'&&el.dataset.category!==b.dataset.filter;
+  };
   $('applyPreset').onclick=()=>{
-    try{
-      const spec=digitalPreset($('preset').value);
-      if(!window.confirm(spec.hybrid?'Add digital components to the current project?':'Create a new digital face? Undo restores the current project.'))return;
-      const next=structuredClone(project);
-      if(!spec.hybrid){
-        const canvas=document.createElement('canvas');canvas.width=454;canvas.height=454;const c=canvas.getContext('2d');
-        c.fillStyle='#14191d';c.fillRect(0,0,454,454);c.beginPath();c.arc(227,227,214,0,Math.PI*2);c.strokeStyle='#576069';c.lineWidth=4;c.stroke();
-        next.background={width:454,height:454,url:canvas.toDataURL('image/png')};next.layers=[];next.name=spec.title;
-      }
-      for(const component of spec.components){const id=newId();next.layers.push({...digitalAsset(component.recipe),id,name:component.name,source:'static',visible:true,center:component.center});}
-      validateProject(next);remember(project);project=next;selected=next.layers.at(-1)?.id;$('status').textContent='Preset applied — Undo available';refresh();
-    }catch(e){$('status').textContent=e.message;}
+    try{const key=$('preset').value;if(!window.confirm(key==='hybrid'?'Add digital layers to current project?':'Replace composition? Undo is available.'))return;const next=presetProject(key,project);remember(project);project=next;dirty=true;selected=next.layers.at(-1)?.id;$('status').textContent='Preset applied';refresh();}catch(e){$('status').textContent=e.message;}
+  };
+  let zoom=1,fit=true;
+  function fitCanvas(){
+    const viewport=$('viewport');if(viewport.clientWidth===0)return;
+    const size=fit?Math.max(160,Math.min(680,viewport.clientWidth-64,viewport.clientHeight-76)):454*zoom;
+    stage.style.width=size+'px';$('stageWrap').style.width=size+'px';$('zoomLabel').textContent=fit?'Fit':Math.round(zoom*100)+'%';
+  }
+  $('zoomIn').onclick=()=>{zoom=Math.min(2.5,fit?stage.clientWidth/454+.25:zoom+.25);fit=false;fitCanvas();};
+  $('zoomOut').onclick=()=>{zoom=Math.max(.5,fit?stage.clientWidth/454-.25:zoom-.25);fit=false;fitCanvas();};
+  $('zoomFit').onclick=()=>{fit=true;fitCanvas();};
+  window.addEventListener('resize',fitCanvas);
+  $('gridToggle').onclick=()=>{const on=$('viewport').classList.toggle('grid-on');$('gridToggle').setAttribute('aria-pressed',String(on));};
+  $('markerToggle').onclick=()=>{showMarker=!showMarker;$('markerToggle').setAttribute('aria-pressed',String(showMarker));render();};
+  for(const b of $('inspectorTabs').querySelectorAll('button'))b.onclick=()=>{
+    const sim=b.dataset.tab==='simulation';$('propertiesPanel').hidden=sim;$('simulationPanel').hidden=!sim;
+    for(const t of $('inspectorTabs').querySelectorAll('button'))t.setAttribute('aria-pressed',String(t===b));
   };
   const dateInput=$('sim-date');dateInput.value=state.date;dateInput.onchange=()=>{if(dateInput.value){state.date=dateInput.value;render();}};
   const live=$('live-clock');let timer=null;
@@ -205,8 +265,8 @@ function studioClient(initial) {
   stage.onpointermove=e=>{if(drag?.id===e.pointerId)move(e);};
   function finish(e){if(drag?.id!==e.pointerId)return;remember(drag.before);drag=null;render();}
   stage.onpointerup=finish;stage.onpointercancel=finish;stage.onlostpointercapture=finish;
-  $('undo').onclick=()=>{if(history.length){project=history.pop();if(!layer())selected=project.layers.at(-1)?.id;$('status').textContent='Change undone';refresh();}};
-  $('reset').onclick=()=>{remember(project);project=structuredClone(initial);selected=project.layers[0]?.id;$('status').textContent='Original project restored';refresh();};
+  $('undo').onclick=()=>{if(history.length){project=history.pop();dirty=true;if(!layer())selected=project.layers.at(-1)?.id;$('status').textContent='Change undone';refresh();}};
+  $('reset').onclick=()=>{remember(project);project=structuredClone(baseline);dirty=true;selected=project.layers[0]?.id;$('status').textContent='Original project restored';refresh();};
   $('export').onclick=()=>{
     const blob=new Blob([JSON.stringify({...project,layers:project.layers.map(l=>l.digital?{...l,url:digitalAsset(l.digital).url}:l)},null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='chronocraft-project-v2.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('status').textContent='Project export requested';
@@ -214,7 +274,7 @@ function studioClient(initial) {
   $('openButton').onclick=()=>$('openProject').click();
   $('openProject').onchange=async()=>{
     const f=$('openProject').files[0];$('openProject').value='';if(!f)return;
-    try{if(f.size>40*1024*1024)throw new Error('Project too large');const next=validateProject(JSON.parse(await f.text()));remember(project);project=next;selected=project.layers[0]?.id;$('status').textContent='Project opened';refresh();}catch(e){$('status').textContent=e.message;}
+    try{if(f.size>40*1024*1024)throw new Error('Project too large');const next=validateProject(JSON.parse(await f.text()));if(launch(next))$('status').textContent='Project opened';}catch(e){$('status').textContent=e.message;$('homeStatus').textContent=e.message;}
   };
   const simFields=new Map();
   for(const [key,max] of Object.entries({hour:23,minute:59,second:59,battery:100,stepsGoalPercent:100,steps:30000,heartRate:220})){
@@ -223,7 +283,7 @@ function studioClient(initial) {
     input.type='range';input.min=0;input.max=max;input.value=state[key];input.setAttribute('aria-label',key);
     simFields.set(key,{input,out});input.oninput=()=>{if(['hour','minute','second'].includes(key)&&live.checked){live.checked=false;live.onchange();}state[key]=Number(input.value);out.textContent=input.value;render();};$('simulation').append(label,input);
   }
-  refresh();
+  // The workspace is initialized only after a library selection or project open.
 }
 
 export async function makeStudio(design,root){
@@ -239,11 +299,11 @@ export async function makeStudio(design,root){
     project=validateProject({format:'chronocraft-studio-v2',name:design.name??'Untitled',canvas:{width:454,height:454},background,layers});
   }
   const data=JSON.stringify(project).replaceAll('<','\\u003c');
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChronoCraft Studio</title><style>'+CSS+'</style>'+MARKUP+'<script>const angleFor='+angleFor.toString()+';const digitalThemes='+digitalThemes.toString()+';const normalizeDigital='+normalizeDigital.toString()+';const digitalText='+digitalText.toString()+';const drawSegments='+drawSegments.toString()+';const drawDigital='+drawDigital.toString()+';const digitalDefaults='+digitalDefaults.toString()+';const digitalPreset='+digitalPreset.toString()+';const validateProject='+validateProject.toString()+';const editLayers='+editLayers.toString()+';const normalizeRecipe='+normalizeRecipe.toString()+';const recipeGeometry='+recipeGeometry.toString()+';const materialStops='+materialStops.toString()+';const materialPaint='+materialPaint.toString()+';const paintTexture='+paintTexture.toString()+';const paintBevel='+paintBevel.toString()+';const drawRecipe='+drawRecipe.toString()+';('+studioClient.toString()+')('+data+');</script></html>';
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChronoCraft Studio</title><style>'+CSS+WORKSPACE_CSS+'</style>'+HOME+MARKUP+'<script>const angleFor='+angleFor.toString()+';const digitalThemes='+digitalThemes.toString()+';const normalizeDigital='+normalizeDigital.toString()+';const digitalText='+digitalText.toString()+';const drawSegments='+drawSegments.toString()+';const drawDigital='+drawDigital.toString()+';const digitalDefaults='+digitalDefaults.toString()+';const digitalPreset='+digitalPreset.toString()+';const validateProject='+validateProject.toString()+';const editLayers='+editLayers.toString()+';const normalizeRecipe='+normalizeRecipe.toString()+';const recipeGeometry='+recipeGeometry.toString()+';const materialStops='+materialStops.toString()+';const materialPaint='+materialPaint.toString()+';const paintTexture='+paintTexture.toString()+';const paintBevel='+paintBevel.toString()+';const drawRecipe='+drawRecipe.toString()+';('+studioClient.toString()+')('+data+');</script></html>';
 }
 
 const CSS="*{box-sizing:border-box}body{margin:0;background:#111318;color:#e4e8ef;font:14px system-ui,sans-serif}header{padding:15px 24px;border-bottom:1px solid #333842;display:flex;align-items:center;gap:12px;flex-wrap:wrap}header strong{font-size:20px;margin-right:auto}button,input{font:inherit}button{background:#242a33;border:1px solid #424954;color:inherit;border-radius:6px;padding:9px 12px;cursor:pointer}button:disabled{opacity:.4;cursor:default}button[aria-pressed=true]{border-color:#c5aa76;background:#3b3429}main{display:grid;grid-template-columns:200px minmax(0,1fr) 260px;min-height:calc(100vh - 100px)}aside{padding:18px;background:#171a20}aside:first-child{border-right:1px solid #333842}aside:last-child{border-left:1px solid #333842}h2{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:#aab1bc;margin:0 0 15px}#layers{display:grid;gap:6px}#layers button{text-align:left}section{display:grid;place-content:center;justify-items:center;min-width:0;padding:20px;background:radial-gradient(#282d35,#12151a)}#stage{width:min(454px,100%);aspect-ratio:1;position:relative;overflow:hidden;border-radius:50%;touch-action:none;cursor:crosshair;box-shadow:0 0 0 1px #69717b,0 20px 60px #0008}#stage img{position:absolute;pointer-events:none;user-select:none}#background{inset:0;width:100%;height:100%}#marker{position:absolute;width:14px;height:14px;transform:translate(-50%,-50%);border:1px solid #ffcf73;border-radius:50%;box-shadow:0 0 0 1px #222;pointer-events:none}label{display:flex;justify-content:space-between;gap:10px;margin:12px 0 4px}input[type=number]{width:78px;background:#111318;color:inherit;border:1px solid #414853;padding:5px;border-radius:4px}input[type=range]{width:100%;accent-color:#c5aa76}small,p{color:#aab1bc}footer{padding:10px 24px;border-top:1px solid #333842;color:#aab1bc}@media(max-width:850px){main{grid-template-columns:1fr}aside:first-child,aside:last-child{border:0}#layers{grid-template-columns:repeat(2,1fr)}section{display:block}#stage{margin:auto}}.tools{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:14px}.tools button{font-size:12px;padding:6px 8px}#layers button{overflow-wrap:anywhere}#name,#binding{width:125px;min-width:0;background:#111318;color:inherit;border:1px solid #414853;padding:5px;border-radius:4px}#count{float:right}section{grid-template-columns:minmax(0,454px)}[hidden]{display:none!important}dialog{background:#1b2028;color:#e4e8ef;border:1px solid #49515d;border-radius:12px;padding:22px;max-width:95vw}dialog::backdrop{background:#0009}.design-grid{display:flex;flex-wrap:wrap;align-items:center;gap:24px}.design-fields{min-width:230px}.design-fields select{background:#111318;color:inherit;border:1px solid #414853;padding:5px;border-radius:4px}.design-art{width:min(300px,75vw);text-align:center;background:#101318;padding:12px;border-radius:8px}.design-art canvas{max-width:100%;max-height:280px;object-fit:contain}.design-fields input[type=color]{width:55px;height:26px}.design-grid+.tools{justify-content:flex-end;margin:18px 0 0}#preset,#sim-date,#digital-text{max-width:135px;min-width:0;background:#111318;color:inherit;border:1px solid #414853;border-radius:4px;padding:5px}#applyPreset{margin-bottom:12px}dialog{max-height:90vh;overflow:auto}";
-const MARKUP='<header><strong>ChronoCraft Studio <small>v0.5</small></strong><button id="undo">Undo</button><button id="reset">Reset project</button><button id="openButton">Open JSON</button><input id="openProject" type="file" accept=".json,application/json" hidden><button id="export">Export JSON</button></header><main><aside><h2>Layers <span id="count"></span></h2><div class="tools"><button id="digitalNew">+ Digital</button><button id="digitalEdit">Edit digital</button><button id="designNew">+ Design</button><button id="designEdit">Edit design</button><button id="add">+ Pointer</button><button id="importButton">Import PNG</button><input id="import" type="file" accept="image/png,.png" hidden><button id="duplicate">Duplicate</button><button id="delete">Delete</button><button id="visibility">Hide</button><button id="up">Raise</button><button id="down">Lower</button></div><label>Preset<select id="preset"><option value="retro">Retro LCD Classic</option><option value="sport">Sport Digital</option><option value="databank">Data Bank</option><option value="hybrid">Ana-Digi Utility</option><option value="led">Vintage LED</option><option value="minimal">Minimal Digital</option></select></label><button id="applyPreset">Apply preset</button><div id="layers"></div></aside><section><div id="stage" aria-label="Watch canvas; drag to move selected layer"><img id="background" alt="Dial"><span id="marker"></span></div><p>454 × 454 · Drag to position selected layer</p></section><aside><h2>Inspector</h2><strong id="layerTitle"></strong><p id="source"></p><label>Name<input id="name" maxlength="100"></label><label>Data source<select id="binding"></select></label><label>Center X<input id="cx" type="number" min="0" step="1"></label><label>Center Y<input id="cy" type="number" min="0" step="1"></label><label>Pivot X<input id="px" type="number" min="0" step="1"></label><label>Pivot Y<input id="py" type="number" min="0" step="1"></label><hr><h2>Simulation</h2><label>Live clock<input id="live-clock" type="checkbox"></label><label>Date<input id="sim-date" type="date"></label><div id="simulation"></div></aside></main><footer><span id="status" role="status">Ready</span> · Studio v2 project · Preview only, not a firmware manifest.</footer><dialog id="designer"><h2>Design Engine</h2><div class="design-grid"><div class="design-fields"><label>Component<select id="design-kind"><option value="dial">Dial</option><option value="hand">Hand</option><option value="scale">Scale</option><option value="subdial">Subdial</option></select></label><label>Finish<select id="design-finish"><option value="solid">Solid</option><option value="brushed">Brushed</option><option value="sunburst">Sunburst</option><option value="polished">Polished</option><option value="steel">Steel</option><option value="gold">Gold</option><option value="titanium">Titanium</option><option value="carbon">Carbon fiber</option><option value="enamel">Enamel</option><option value="guilloche">Guilloché</option></select></label><label>Base<input type="color" id="design-base"></label><label>Accent<input type="color" id="design-accent"></label><label>Scale diameter<input type="number" id="design-size" min="60" max="454"></label><label>Hand length<input type="number" id="design-length" min="20" max="205"></label><label>Hand width<input type="number" id="design-width" min="4" max="36"></label><label>Ticks<select id="design-ticks"><option>12</option><option>24</option><option>36</option><option>48</option><option>60</option></select></label><label>Hand shape<select id="design-shape"><option value="baton">Baton</option><option value="dauphine">Dauphine</option><option value="needle">Needle</option></select></label><label>Light angle °<input type="number" id="design-lightAngle" min="0" max="359" step="1"></label><label>Light intensity<input type="range" id="design-lightIntensity" min="0" max="100"></label><label>Texture strength<input type="range" id="design-textureStrength" min="0" max="100"></label><label>Bevel<input type="range" id="design-bevel" min="0" max="100"></label><label>Hour numbers<input type="checkbox" id="design-numbers"></label></div><div class="design-art"><canvas id="design-preview"></canvas><p id="design-status" role="status"></p></div></div><div class="tools"><button id="design-close">Cancel</button><button id="design-apply">Add layer</button></div></dialog><dialog id="digitalDesigner"><h2>Digital Design Engine</h2><div class="design-grid"><div class="design-fields"><label>Component<select id="digital-kind"><option value="digital-time">Digital time</option><option value="digital-date">Date</option><option value="digital-label">Text label</option><option value="segment-display">Segment display</option><option value="lcd-panel">LCD panel</option><option value="status-icon">Status label</option><option value="digital-box">Digital box</option><option value="battery">Battery %</option><option value="steps">Steps</option><option value="heart-rate">Heart rate</option></select></label><label>Theme<select id="digital-theme"></select></label><label>Typography<select id="digital-style"><option value="segments">7 segments</option><option value="mono">Monospace</option><option value="sans">Sans serif</option></select></label><label>Clock format<select id="digital-clockFormat"><option value="24h">24h</option><option value="12h">12h</option></select></label><label>Segment source<select id="digital-binding"><option value="seconds">Seconds</option><option value="battery">Battery</option><option value="steps">Steps</option><option value="heart-rate">Heart rate</option></select></label><label>Date format<select id="digital-dateFormat"><option value="date">DD-MM</option><option value="month-day">MM-DD</option><option value="weekday">Weekday</option></select></label><label>Text / status<input id="digital-text" maxlength="32"></label><label>foreground<input type="color" id="digital-foreground"></label><label>background<input type="color" id="digital-background"></label><label>inactive<input type="color" id="digital-inactive"></label><label>border<input type="color" id="digital-border"></label><label>width<input type="number" id="digital-width" min="24" max="454" step="1"></label><label>height<input type="number" id="digital-height" min="16" max="454" step="1"></label><label>padding<input type="number" id="digital-padding" min="0" max="16" step="1"></label><label>fontSize<input type="number" id="digital-fontSize" min="8" max="150" step="1"></label><label>rounded<input type="number" id="digital-rounded" min="0" max="32" step="1"></label><label>Show seconds<input type="checkbox" id="digital-seconds"></label><label>Panel background<input type="checkbox" id="digital-panel"></label><label>Inactive segments<input type="checkbox" id="digital-ghost"></label></div><div class="design-art"><canvas id="digital-preview"></canvas><p id="digital-status" role="status"></p></div></div><div class="tools"><button id="digital-close">Cancel</button><button id="digital-apply">Add layer</button></div></dialog>';
+const MARKUP="<div id=\"workspace\" class=\"workspace\" hidden><header><button id=\"homeButton\">‹ Library</button><strong>ChronoCraft Studio <small>v0.6</small></strong><span id=\"projectTitle\" class=\"project-title\"></span><button id=\"undo\">Undo</button><button id=\"reset\">Reset</button><button id=\"openButton\">Open JSON</button><input id=\"openProject\" type=\"file\" accept=\".json,application/json\" hidden><button id=\"export\" class=\"primary\">Export JSON</button></header><main><aside><div class=\"panel-block\"><h2>Create</h2><div class=\"tool-grid\"><button id=\"designNew\">+ Analog</button><button id=\"digitalNew\">+ Digital</button><button id=\"add\">+ Pointer</button><button id=\"importButton\">Import PNG</button><input id=\"import\" type=\"file\" accept=\"image/png,.png\" hidden></div></div><div class=\"panel-block\"><h2>Layers <span id=\"count\"></span></h2><div class=\"layer-actions\"><button id=\"duplicate\">Duplicate</button><button id=\"delete\">Delete</button><button id=\"visibility\">Hide</button><button id=\"up\">Raise</button><button id=\"down\">Lower</button></div><p id=\"emptyLayers\" class=\"empty-note\">No layers yet. Create an analog or digital component to begin.</p><div id=\"layers\"></div></div><div class=\"panel-block\"><h2>Quick presets</h2><label>Preset<select id=\"preset\"><option value=\"retro\">Retro LCD Classic</option><option value=\"sport\">Sport Digital</option><option value=\"databank\">Data Bank</option><option value=\"hybrid\">Ana-Digi Utility</option><option value=\"led\">Vintage LED</option><option value=\"minimal\">Minimal Digital</option></select></label><button id=\"applyPreset\">Apply preset</button></div></aside><div class=\"workarea\"><div class=\"canvas-toolbar\"><span class=\"canvas-label\">GTR 2 · 454 × 454</span><button id=\"zoomOut\" aria-label=\"Zoom out\">−</button><span id=\"zoomLabel\">Fit</span><button id=\"zoomIn\" aria-label=\"Zoom in\">+</button><button id=\"zoomFit\">Fit</button><button id=\"gridToggle\" aria-pressed=\"false\">Grid</button><button id=\"markerToggle\" aria-pressed=\"true\">Pivot</button></div><div class=\"viewport\" id=\"viewport\"><div class=\"stage-wrap\" id=\"stageWrap\"><div id=\"stage\" aria-label=\"Watch canvas; drag to move selected layer\"><img id=\"background\" alt=\"Dial\"><span id=\"marker\"></span></div><p class=\"canvas-caption\">Select a layer · drag to position</p></div></div></div><aside><div id=\"inspectorTabs\" class=\"inspector-tabs\"><button data-tab=\"properties\" aria-pressed=\"true\">Properties</button><button data-tab=\"simulation\" aria-pressed=\"false\">Simulation</button></div><div id=\"propertiesPanel\" class=\"panel-block\"><strong id=\"layerTitle\"></strong><p id=\"source\"></p><label>Name<input id=\"name\" maxlength=\"100\"></label><label>Data source<select id=\"binding\"></select></label><label>Center X<input id=\"cx\" type=\"number\" min=\"0\" step=\"1\"></label><label>Center Y<input id=\"cy\" type=\"number\" min=\"0\" step=\"1\"></label><label>Pivot X<input id=\"px\" type=\"number\" min=\"0\" step=\"1\"></label><label>Pivot Y<input id=\"py\" type=\"number\" min=\"0\" step=\"1\"></label><div class=\"layer-actions\"><button id=\"designEdit\">Edit design</button><button id=\"digitalEdit\">Edit digital</button></div></div><div id=\"simulationPanel\" class=\"panel-block\" hidden><label>Live clock<input id=\"live-clock\" type=\"checkbox\"></label><label>Date<input id=\"sim-date\" type=\"date\"></label><div id=\"simulation\"></div></div></aside></main><footer><span id=\"status\" role=\"status\">Ready</span> · Local preview · Not a firmware manifest</footer></div><dialog id=\"designer\"><h2>Design Engine</h2><div class=\"design-grid\"><div class=\"design-fields\"><label>Component<select id=\"design-kind\"><option value=\"dial\">Dial</option><option value=\"hand\">Hand</option><option value=\"scale\">Scale</option><option value=\"subdial\">Subdial</option></select></label><label>Finish<select id=\"design-finish\"><option value=\"solid\">Solid</option><option value=\"brushed\">Brushed</option><option value=\"sunburst\">Sunburst</option><option value=\"polished\">Polished</option><option value=\"steel\">Steel</option><option value=\"gold\">Gold</option><option value=\"titanium\">Titanium</option><option value=\"carbon\">Carbon fiber</option><option value=\"enamel\">Enamel</option><option value=\"guilloche\">Guilloché</option></select></label><label>Base<input type=\"color\" id=\"design-base\"></label><label>Accent<input type=\"color\" id=\"design-accent\"></label><label>Scale diameter<input type=\"number\" id=\"design-size\" min=\"60\" max=\"454\"></label><label>Hand length<input type=\"number\" id=\"design-length\" min=\"20\" max=\"205\"></label><label>Hand width<input type=\"number\" id=\"design-width\" min=\"4\" max=\"36\"></label><label>Ticks<select id=\"design-ticks\"><option>12</option><option>24</option><option>36</option><option>48</option><option>60</option></select></label><label>Hand shape<select id=\"design-shape\"><option value=\"baton\">Baton</option><option value=\"dauphine\">Dauphine</option><option value=\"needle\">Needle</option></select></label><label>Light angle °<input type=\"number\" id=\"design-lightAngle\" min=\"0\" max=\"359\" step=\"1\"></label><label>Light intensity<input type=\"range\" id=\"design-lightIntensity\" min=\"0\" max=\"100\"></label><label>Texture strength<input type=\"range\" id=\"design-textureStrength\" min=\"0\" max=\"100\"></label><label>Bevel<input type=\"range\" id=\"design-bevel\" min=\"0\" max=\"100\"></label><label>Hour numbers<input type=\"checkbox\" id=\"design-numbers\"></label></div><div class=\"design-art\"><canvas id=\"design-preview\"></canvas><p id=\"design-status\" role=\"status\"></p></div></div><div class=\"tools\"><button id=\"design-close\">Cancel</button><button id=\"design-apply\">Add layer</button></div></dialog><dialog id=\"digitalDesigner\"><h2>Digital Design Engine</h2><div class=\"design-grid\"><div class=\"design-fields\"><label>Component<select id=\"digital-kind\"><option value=\"digital-time\">Digital time</option><option value=\"digital-date\">Date</option><option value=\"digital-label\">Text label</option><option value=\"segment-display\">Segment display</option><option value=\"lcd-panel\">LCD panel</option><option value=\"status-icon\">Status label</option><option value=\"digital-box\">Digital box</option><option value=\"battery\">Battery %</option><option value=\"steps\">Steps</option><option value=\"heart-rate\">Heart rate</option></select></label><label>Theme<select id=\"digital-theme\"></select></label><label>Typography<select id=\"digital-style\"><option value=\"segments\">7 segments</option><option value=\"mono\">Monospace</option><option value=\"sans\">Sans serif</option></select></label><label>Clock format<select id=\"digital-clockFormat\"><option value=\"24h\">24h</option><option value=\"12h\">12h</option></select></label><label>Segment source<select id=\"digital-binding\"><option value=\"seconds\">Seconds</option><option value=\"battery\">Battery</option><option value=\"steps\">Steps</option><option value=\"heart-rate\">Heart rate</option></select></label><label>Date format<select id=\"digital-dateFormat\"><option value=\"date\">DD-MM</option><option value=\"month-day\">MM-DD</option><option value=\"weekday\">Weekday</option></select></label><label>Text / status<input id=\"digital-text\" maxlength=\"32\"></label><label>foreground<input type=\"color\" id=\"digital-foreground\"></label><label>background<input type=\"color\" id=\"digital-background\"></label><label>inactive<input type=\"color\" id=\"digital-inactive\"></label><label>border<input type=\"color\" id=\"digital-border\"></label><label>width<input type=\"number\" id=\"digital-width\" min=\"24\" max=\"454\" step=\"1\"></label><label>height<input type=\"number\" id=\"digital-height\" min=\"16\" max=\"454\" step=\"1\"></label><label>padding<input type=\"number\" id=\"digital-padding\" min=\"0\" max=\"16\" step=\"1\"></label><label>fontSize<input type=\"number\" id=\"digital-fontSize\" min=\"8\" max=\"150\" step=\"1\"></label><label>rounded<input type=\"number\" id=\"digital-rounded\" min=\"0\" max=\"32\" step=\"1\"></label><label>Show seconds<input type=\"checkbox\" id=\"digital-seconds\"></label><label>Panel background<input type=\"checkbox\" id=\"digital-panel\"></label><label>Inactive segments<input type=\"checkbox\" id=\"digital-ghost\"></label></div><div class=\"design-art\"><canvas id=\"digital-preview\"></canvas><p id=\"digital-status\" role=\"status\"></p></div></div><div class=\"tools\"><button id=\"digital-close\">Cancel</button><button id=\"digital-apply\">Add layer</button></div></dialog>";
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   const [manifest,output]=process.argv.slice(2);

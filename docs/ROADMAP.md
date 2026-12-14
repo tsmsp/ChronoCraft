@@ -25,6 +25,7 @@
 - [x] Phase 07B - Design Engine v0.1: procedural dial, hand, scale and subdial generation; editable recipes (implementation; QA pending)
 - [x] Phase 08A - Advanced Material Engine: six additional finishes, adjustable lighting, textures and bevels (implementation; QA pending)
 - [x] Phase 08B - Digital Design Engine v0.1: dynamic display layers, seven themes, six presets, hybrid composition (implementation; QA pending)
+- [x] Phase 06C - Studio UX redesign: landing library, blank projects, workspace tabs, zoom/grid (implementation; browser QA pending)
 - [ ] Phase 08C - Typography and 14-segment designer; advanced LCD/status controls
 - [ ] Phase 08D - Hybrid refinement and advanced hand shapes
 - [ ] Phase 09 - Complications Engine
