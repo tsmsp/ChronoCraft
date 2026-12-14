@@ -1,0 +1,91 @@
+{
+  "name": "ChronoCraft Panda 01",
+  "canvas": {
+    "width": 454,
+    "height": 454
+  },
+  "device": "Amazfit GTR 2",
+  "background": "assets/backgrounds/panda-dial-white-v01.png",
+  "hands": [
+    {
+      "kind": "hour",
+      "path": "assets/hands/panda-hand-hour-v01.png",
+      "width": 32,
+      "height": 145,
+      "pivot": {
+        "x": 16,
+        "y": 116
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      }
+    },
+    {
+      "kind": "minute",
+      "path": "assets/hands/panda-hand-minute-v01.png",
+      "width": 28,
+      "height": 192,
+      "pivot": {
+        "x": 14,
+        "y": 163
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      }
+    },
+    {
+      "kind": "second",
+      "path": "assets/hands/panda-hand-second-v01.png",
+      "width": 18,
+      "height": 211,
+      "pivot": {
+        "x": 9,
+        "y": 182
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      }
+    }
+  ],
+  "subdialHand": {
+    "path": "assets/hands/panda-hand-sub-v01.png",
+    "pivot": {
+      "x": 7,
+      "y": 31
+    }
+  },
+  "subdials": [
+    {
+      "kind": "seconds",
+      "center": {
+        "x": 145,
+        "y": 226
+      },
+      "path": "assets/complications/panda-subdial-seconds-v01.png",
+      "dynamicStatus": "unvalidated"
+    },
+    {
+      "kind": "battery",
+      "center": {
+        "x": 309,
+        "y": 226
+      },
+      "path": "assets/complications/panda-subdial-battery-v01.png",
+      "dynamicStatus": "unvalidated"
+    },
+    {
+      "kind": "steps",
+      "center": {
+        "x": 227,
+        "y": 309
+      },
+      "path": "assets/complications/panda-subdial-steps-v01.png",
+      "dynamicStatus": "unvalidated"
+    }
+  ],
+  "preview": "assets/previews/panda-white-v01.png",
+  "status": "Procedural adaptation; preview subdial values illustrative; Zepp/device testing pending."
+}
