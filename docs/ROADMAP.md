@@ -31,7 +31,8 @@
 - [ ] Phase 09 - Complications Engine
 - [ ] Phase 10 - Device Integration
 - [ ] Phase 11 - Always-on Display
-- [ ] Phase 12 - Template Library
+- [x] Phase 12A - Watch face package import and session asset library (implementation; QA pending)
+- [ ] Phase 12B - Persistent library and additional format mapping
 - [ ] Phase 13 - Desktop Distribution
 
 Each phase requires validation before progression. Physical display of the official export is confirmed; independent export, duplicate pointers, motion and persistence are not established by the photograph alone.
