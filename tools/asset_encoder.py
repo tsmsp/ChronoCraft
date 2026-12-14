@@ -92,6 +92,8 @@ def preview(background, hands):
 
 
 def compile_dial(dial, design, root):
+    if design.get('format') == 'chronocraft-studio-v2':
+        raise ValueError('Studio v2 is preview-only; device manifest conversion is not implemented')
     if hashlib.sha256(dial).hexdigest()!=REFERENCE:
         raise ValueError('requires exact Heritage 01 reference dial')
     resource_index(dial); blocks=images(dial)

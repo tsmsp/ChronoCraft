@@ -61,6 +61,8 @@ def thumbnail(background, hands):
 
 
 def compile_layout(reference, design, root):
+    if design.get('format') == 'chronocraft-studio-v2':
+        raise ValueError('Studio v2 is preview-only; device manifest conversion is not implemented')
     verify_reference(reference)
     bg = resolve_asset(root, design['background'])
     if bg[:2] != (454,454) or any(a != 255 for a in bg[2][3::4]):

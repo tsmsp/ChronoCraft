@@ -19,9 +19,10 @@
 - [ ] Phase 04B.3c.2 - Map battery and steps fields from controlled official samples
 - [ ] Phase 04B.3c.3 - Compile additional pointers and sensor complications; independent identity
 - [ ] Phase 05 - Independent Package Validation
-- [x] Phase 06A - Offline browser-based Studio prototype: layer selection, geometry editor, simulation and JSON export (implementation; local QA pending)
+- [x] Phase 06A - Offline browser-based Studio prototype: layer selection, geometry editor, simulation and JSON export (nine interaction checks passed on Mac, user confirmed)
 - [ ] Phase 06B - Studio interaction validation, project loading and native desktop integration
-- [ ] Phase 07 - Layer Management and Design Engine
+- [x] Phase 07A - Advanced layer management and portable Studio v2 project (implemented; QA pending)
+- [ ] Phase 07B - Layer management interaction validation and design engine
 - [ ] Phase 08 - Materials, Textures and Hand Designer
 - [ ] Phase 09 - Complications Engine
 - [ ] Phase 10 - Device Integration

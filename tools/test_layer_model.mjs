@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateProject, editLayers } from './layer_model.mjs';
+import { makeStudio } from './studio.mjs';
+const img={width:14,height:42,url:'data:image/png;base64,AAAA'};
+const layer={...img,id:'a',name:'Seconds',source:'second',visible:true,center:{x:145,y:226},pivot:{x:7,y:31}};
+const project={format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:{...img,width:454,height:454},layers:[layer]};
+test('duplicate independent layer',()=>{const p=editLayers(project,{type:'duplicate',id:'a',newId:'b'});assert.equal(p.layers.length,2);assert.equal(p.layers[1].source,'second');const q=editLayers(p,{type:'geometry',id:'b',center:{x:300,y:200},pivot:{x:1,y:2}});assert.equal(q.layers[0].center.x,145);assert.equal(project.layers.length,1);});
+test('add, source and rename',()=>{let p=editLayers(project,{type:'add',layer:{...layer,id:'b'}});p=editLayers(p,{type:'source',id:'b',source:'static'});p=editLayers(p,{type:'rename',id:'b',name:' Logo '});assert.equal(p.layers[1].source,'static');assert.equal(p.layers[1].name,'Logo');});
+test('visibility, ordering and deletion',()=>{let p=editLayers(project,{type:'duplicate',id:'a',newId:'b'});p=editLayers(p,{type:'visibility',id:'b'});assert.equal(p.layers[1].visible,false);p=editLayers(p,{type:'move',id:'b',delta:-1});assert.equal(p.layers[0].id,'b');p=editLayers(p,{type:'delete',id:'a'});p=editLayers(p,{type:'delete',id:'b'});assert.deepEqual(p.layers,[]);});
+test('reject invalid inputs',()=>{assert.throws(()=>editLayers(project,{type:'duplicate',id:'a',newId:'a'}));assert.throws(()=>editLayers(project,{type:'source',id:'a',source:'bogus'}));assert.throws(()=>editLayers(project,{type:'geometry',id:'a',center:{x:454,y:0},pivot:layer.pivot}));assert.throws(()=>validateProject({...project,background:{...project.background,url:'https://example.com/a.png'}}));});
+test('self-contained JSON reload and HTML syntax',async()=>{const p=JSON.parse(JSON.stringify(project));assert.deepEqual(validateProject(p),project);const html=await makeStudio(p,'.');assert.match(html,/Import PNG/);assert.match(html,/Export JSON/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));});
