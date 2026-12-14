@@ -1,6 +1,6 @@
 # D2 — GTR 2 transport feasibility (initial research)
 
-Status: open. A read-only macOS discovery implementation is now present; no hardware execution or transfer is claimed.
+Status: open. Desktop v0.2 discovery was validated by the owner on macOS: an advertised Amazfit GTR 2e, RSSI -71 dBm, FEE0 advertised service. Model identity and transfer are not confirmed. Desktop v0.3 implements connection diagnostics; hardware validation pending.
 
 Evidence:
 - Gadgetbridge lists Amazfit GTR 2 and describes Huami authentication prerequisites for affected devices: https://gadgetbridge.org/gadgets/wearables/amazfit/
@@ -18,3 +18,13 @@ The Rust adapter uses btleplug 0.11.8 (CoreBluetooth on macOS), with a user-trig
 The React conversion lab now invokes the existing local MJS engine, lists unmapped components and requires explicit opt-in to partial conversion. Native save dialog exports the unmodified reference source or experimental BIN without overwrite (16 MiB limit); no automatic transfer. This is an interim research workflow, not D4 completion.
 
 QA: launch desktop 0.2, click Scan for watches, grant permission, select an advertised candidate and verify name/RSSI. No sensitive IDs or manufacturer payloads need to be shared. Load the original Heritage ZAB, save a new control BIN and verify its hash matches the original source. Then test a supported legacy sample with explicit partial opt-in; compare desktop output, do not install until D2 positive control succeeds. Run npm run typecheck, npm run test:desktop, npm run test:native and native build on Mac. No native compilation or hardware test was performed in the authoring environment.
+
+## D2.2 — BLE session and identification (v0.3)
+
+Owner screenshot from desktop v0.2 confirms native discovery and an advertised name of Amazfit GTR 2e. This may revise our initial target; do not treat GTR 2 binaries as GTR 2e-compatible solely from the name or resolution. Confirm exact model via reported GATT information or the watch's About page.
+
+Retain the manager, adapter and candidates from the scan. Explicitly connect to a selected Amazfit candidate with a 25-second connection timeout, discover GATT services, read only the standard Device Information service (180A) manufacturer/model/firmware/hardware/software strings when readable, and report service/characteristic UUIDs and properties. No serial-number reads, vendor payload reads, authentication writes, subscriptions or package transfer. A bounded timeout may leave an OS request pending; retain the session handle and require Disconnect before rescan. Refresh connection status manually; displayed state is a snapshot, not a live event stream. If disconnect cannot be verified, report the error instead of claiming success.
+
+Gadgetbridge documents Huami server pairing for GTR 2 and GTR 2/2e device support: https://gadgetbridge.org/basics/pairing/huami-xiaomi-server/ and https://gadgetbridge.org/gadgets/wearables/amazfit/. This is a lead for D2.3, not implementation of authenticated transport. No authentication keys are requested or stored. Existing conversion experiments remain GTR 2-targeted and hardware-unverified; do not transfer to the GTR 2e until model-specific compatibility is established.
+
+Mac QA: scan, select own watch, Connect, record BLE state, model/firmware if returned, and GATT service UUIDs. If the phone is preventing a connection, temporarily disable Bluetooth in iPhone Settings without unpairing; re-enable after disconnect. Refresh, Disconnect, rescan/reconnect. Test timeout and verify no app-specific authentication/transfer occurs. Report service UUIDs and public model/firmware only, not keys, device identifiers or health data. Run npm run typecheck, npm run test:desktop, npm run test:native. Native build and hardware connection were not tested in the authoring environment.

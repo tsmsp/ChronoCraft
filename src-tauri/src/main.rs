@@ -15,14 +15,15 @@ fn runtime_info() -> RuntimeInfo {
     RuntimeInfo {
         version: env!("CARGO_PKG_VERSION"),
         platform: if cfg!(target_os = "macos") { "macOS · Tauri native" } else { std::env::consts::OS },
-        transport: "Native Bluetooth discovery available; GTR 2 transport not implemented",
+        transport: "Native BLE connection diagnostics; authenticated watch-face transport not implemented",
     }
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![runtime_info, device::scan_nearby, export::save_bin])
+        .manage(device::DeviceState::default())
+        .invoke_handler(tauri::generate_handler![runtime_info, device::scan_nearby, device::connect_watch, device::watch_connection_status, device::disconnect_watch, export::save_bin])
         .run(tauri::generate_context!())
         .expect("ChronoCraft desktop runtime failed");
 }

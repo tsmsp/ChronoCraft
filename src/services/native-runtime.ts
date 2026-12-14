@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.2.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.3.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 
@@ -31,4 +31,28 @@ export async function saveBin(filename: string, bytes: Uint8Array): Promise<bool
   if (!isTauri()) throw new Error('Native BIN export requires ChronoCraft Desktop.');
   if (!bytes.length || bytes.length > 16 * 1024 * 1024) throw new Error('BIN export exceeds native size limit.');
   return invoke<boolean>('save_bin', { filename, bytes: Array.from(bytes) });
+}
+
+export interface ConnectionReport {
+  name: string;
+  link_state: 'connected' | 'disconnected' | 'unknown';
+  information: {
+    manufacturer: string | null;
+    model: string | null;
+    firmware: string | null;
+    hardware: string | null;
+    software: string | null;
+  };
+  services: { uuid: string; characteristics: { uuid: string; properties: string }[] }[];
+  notices: string[];
+}
+export async function connectWatch(id: string): Promise<ConnectionReport> {
+  if (!isTauri()) throw new Error('Launch ChronoCraft Desktop to connect.');
+  return invoke<ConnectionReport>('connect_watch', { id });
+}
+export async function watchConnectionStatus(): Promise<ConnectionReport | null> {
+  return invoke<ConnectionReport | null>('watch_connection_status');
+}
+export async function disconnectWatch(): Promise<void> {
+  return invoke<void>('disconnect_watch');
 }

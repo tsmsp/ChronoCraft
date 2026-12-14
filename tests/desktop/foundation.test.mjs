@@ -28,8 +28,22 @@ test('React library reuses original package intake', async () => {
 test('native discovery and export are scoped and explicit', async () => {
  const device = await read('src-tauri/src/device.rs'), output = await read('src-tauri/src/export.rs');
  assert.match(device, /start_scan/); assert.match(device, /stop_scan/);
- assert.doesNotMatch(device, /\.connect\(|\.write\(|\.pair\(/);
+ assert.doesNotMatch(device, /\.write\(|\.pair\(|\.subscribe\(/);
  assert.match(await read('src-tauri/Info.plist'), /NSBluetoothAlwaysUsageDescription/);
  assert.match(output, /blocking_save_file/); assert.match(output, /create_new\(true\)/);
  assert.match(await read('src/features/conversion/ConversionPanel.tsx'), /convertWatchBinary/);
+});
+
+test('explicit BLE connection has bounded operations and a narrow read allowlist', async () => {
+ const device = await read('src-tauri/src/device.rs');
+ const panel = await read('src/features/device/DevicePanel.tsx');
+ const main = await read('src-tauri/src/main.rs');
+ assert.match(device, /session\._manager = Some\(manager\)/);
+ assert.match(device, /peripheral\.connect\(\)/);
+ assert.match(device, /peripheral\.discover_services\(\)/);
+ assert.match(device, /read_label\(&uuid, &char_uuid\)/);
+ assert.match(device, /peripheral\.disconnect\(\)/);
+ assert.match(main, /\.manage\(device::DeviceState::default\(\)\)/);
+ assert.match(panel, /Connect to selected watch/);
+ assert.match(panel, /Huami authentication:<\/strong> not attempted/);
 });
