@@ -23,7 +23,8 @@
 - [ ] Phase 06B - Studio interaction validation, project loading and native desktop integration
 - [x] Phase 07A - Advanced layer management and portable Studio v2 project (eleven interaction checks passed on Mac, user confirmed)
 - [x] Phase 07B - Design Engine v0.1: procedural dial, hand, scale and subdial generation; editable recipes (implementation; QA pending)
-- [ ] Phase 08 - Advanced Materials, Textures and Hand Designer
+- [x] Phase 08A - Advanced Material Engine: six additional finishes, adjustable lighting, textures and bevels (implementation; QA pending)
+- [ ] Phase 08B - Advanced hand shapes and detailed design controls
 - [ ] Phase 09 - Complications Engine
 - [ ] Phase 10 - Device Integration
 - [ ] Phase 11 - Always-on Display

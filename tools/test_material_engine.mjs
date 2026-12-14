@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeRecipe, materialStops, materialPaint, drawRecipe } from './design_engine.mjs';
+import { makeStudio } from './studio.mjs';
+const r={kind:'scale',finish:'sunburst',base:'#0e0c0c',accent:'#707070',size:250,length:125,width:16,ticks:60,shape:'dauphine',numbers:false};
+const finishes=['solid','brushed','sunburst','polished','steel','gold','titanium','carbon','enamel','guilloche'];
+test('legacy recipe default migration',()=>{const q=normalizeRecipe(r);assert.equal(q.size,250);assert.equal(q.lightAngle,35);assert.equal(q.textureStrength,50);assert.equal(q.bevel,35);assert.equal(r.lightAngle,undefined);});
+test('material validation',()=>{for(const finish of finishes){assert.equal(normalizeRecipe({...r,finish}).finish,finish);assert.ok(materialStops(finish).length>=2);}for(const patch of [{lightAngle:360},{lightIntensity:101},{textureStrength:-1},{bevel:1.5}])assert.throws(()=>normalizeRecipe({...r,...patch}));});
+test('light direction and intensity alter gradient',()=>{const make=()=>{const result=[];return {result,createLinearGradient(...v){result.push(v);return {addColorStop:(...s)=>result.push(s)};}};};const a=make(),b=make();materialPaint(a,normalizeRecipe({...r,lightAngle:0,lightIntensity:0}),250,250);materialPaint(b,normalizeRecipe({...r,lightAngle:90,lightIntensity:100}),250,250);assert.notDeepEqual(a.result,b.result);assert.equal(a.result[1][1],'rgb(14,12,12)');});
+test('all materials render on Canvas API stub',()=>{let calls=0;const ctx=new Proxy({}, {get:(o,k)=>k==='createLinearGradient'?()=>({addColorStop(){}}):()=>{calls++;}});const canvas={getContext:()=>ctx};for(const kind of ['dial','hand','scale','subdial'])for(const finish of finishes){const g=drawRecipe(canvas,{...r,kind,finish});assert.equal(canvas.width,g.width);assert.equal(canvas.height,g.height);}assert.ok(calls>100);});
+test('Studio embeds material controls and script',async()=>{const img={width:454,height:454,url:'data:image/png;base64,AAAA'};const html=await makeStudio({format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:img,layers:[]},'.');assert.match(html,/Carbon fiber/);assert.match(html,/design-lightAngle/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));});
