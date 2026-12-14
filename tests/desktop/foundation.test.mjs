@@ -59,3 +59,15 @@ test('stability: cancellation is independent of the session lock and reads are o
  assert.match(panel, /Read device information \(optional\)/);
  assert.match(panel, /Cancel requested/);
 });
+
+test('cache connection services before optional reads; do not probe removed peripherals repeatedly', async () => {
+ const device = await read('src-tauri/src/device.rs');
+ const connect = device.split('async fn connect_selected')[1].split('async fn inspect_selected')[0];
+ assert.match(connect, /adapter\.events\(\)/);
+ assert.ok(connect.indexOf('adapter.events()') < connect.indexOf('active.peripheral.connect()'));
+ assert.match(connect, /cache_services\(active\)/);
+ assert.match(device, /CentralEvent::DeviceDisconnected\(id\)/);
+ assert.match(device, /id == active.peripheral.id\(\)/);
+ assert.match(device, /active.status_probe_failed = true/);
+ assert.match(device, /active.disconnect_observed \|\| active.events_closed \|\| active.status_probe_failed/);
+});

@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.3.1', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.3.2', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 

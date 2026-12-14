@@ -1,6 +1,6 @@
 [package]
 name = "chronocraft-desktop"
-version = "0.3.1"
+version = "0.3.2"
 description = "Local-first Amazfit watch face workspace"
 edition = "2021"
 
@@ -15,3 +15,5 @@ tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 btleplug = "=0.11.8"
+
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }

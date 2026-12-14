@@ -4,11 +4,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(target_os = "macos")]
 use btleplug::{
-    api::{Central, CharPropFlags, Manager as _, Peripheral as _, ScanFilter},
+    api::{Central, CentralEvent, CharPropFlags, Manager as _, Peripheral as _, ScanFilter},
     platform::{Adapter, Manager, Peripheral},
 };
 #[cfg(target_os = "macos")]
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, pin::Pin, time::Duration};
+#[cfg(target_os = "macos")]
+use futures_util::{FutureExt, Stream, StreamExt};
 #[cfg(target_os = "macos")]
 use tokio::time::{sleep, timeout};
 
@@ -57,6 +59,10 @@ pub struct ConnectionReport {
 struct Active {
     peripheral: Peripheral,
     report: ConnectionReport,
+    events: Pin<Box<dyn Stream<Item = CentralEvent> + Send>>,
+    disconnect_observed: bool,
+    status_probe_failed: bool,
+    events_closed: bool,
 }
 #[derive(Default)]
 struct Session {
@@ -164,20 +170,95 @@ async fn discover(session: &mut Session) -> Result<ScanResult, String> {
     Ok(result)
 }
 
+// Use the event stream established before connect. In btleplug 0.11.8 a
+// disconnected peripheral is removed from the native map; is_connected()
+// may never reply for that handle. Do not continuously probe a stale handle.
+#[cfg(target_os = "macos")]
+fn record_event(active: &mut Active, event: CentralEvent) {
+    if let CentralEvent::DeviceDisconnected(id) = event {
+        if id == active.peripheral.id() {
+            if !active.disconnect_observed {
+                active.report.notices.push("Bluetooth disconnect event received from the adapter.".into());
+                trace_stage("adapter disconnect event received");
+            }
+            active.disconnect_observed = true;
+            active.report.link_state = "disconnected";
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn drain_events(active: &mut Active) {
+    if active.events_closed { return; }
+    for _ in 0..256 {
+        match active.events.next().now_or_never() {
+            Some(Some(event)) => record_event(active, event),
+            Some(None) => {
+                active.events_closed = true;
+                if !active.disconnect_observed {
+                    active.report.link_state = "unknown";
+                    active.report.notices.push("Bluetooth event stream closed; reconnect required.".into());
+                    trace_stage("event stream closed");
+                }
+                break;
+            },
+            None => break,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn cache_services(active: &mut Active) {
+    active.report.services = active.peripheral.services().into_iter().take(64).map(|service| ServiceInfo {
+        uuid: service.uuid.to_string(),
+        characteristics: service.characteristics.into_iter().take(128).map(|c| CharacteristicInfo {
+            uuid: c.uuid.to_string(), properties: format!("{:?}", c.properties),
+        }).collect(),
+    }).collect();
+    eprintln!("[ChronoCraft BLE] cached GATT services: {}", active.report.services.len());
+}
+
 #[cfg(target_os = "macos")]
 async fn refresh_link(active: &mut Active) {
-    active.report.link_state = match timeout(Duration::from_secs(2), active.peripheral.is_connected()).await {
-        Ok(Ok(true)) => "connected",
-        Ok(Ok(false)) => "disconnected",
-        _ => "unknown",
-    };
+    drain_events(active);
+    if active.disconnect_observed || active.events_closed || active.status_probe_failed
+        || active.report.link_state != "connected" { return; }
+    match timeout(Duration::from_secs(2), active.peripheral.is_connected()).await {
+        Ok(Ok(true)) => {},
+        Ok(Ok(false)) => {
+            active.report.link_state = "disconnected";
+            trace_stage("adapter reports link absent");
+        },
+        Ok(Err(_)) | Err(_) => {
+            active.status_probe_failed = true;
+            active.report.link_state = "unknown";
+            active.report.notices.push("Status probe failed or timed out. Further native status probes paused; watching disconnect events. Disconnect before retrying.".into());
+            trace_stage("status probe failed; further probes paused");
+        },
+    }
+    drain_events(active);
 }
 
 #[cfg(target_os = "macos")]
 async fn stop_link(active: &mut Active) -> bool {
-    let outcome = timeout(Duration::from_secs(3), active.peripheral.disconnect()).await;
-    refresh_link(active).await;
-    matches!(outcome, Ok(Ok(()))) && active.report.link_state == "disconnected"
+    drain_events(active);
+    if active.disconnect_observed { return true; }
+    let _ = timeout(Duration::from_secs(3), active.peripheral.disconnect()).await;
+    drain_events(active);
+    if !active.disconnect_observed && !active.events_closed {
+        // Wait briefly for the matching event rather than querying a removed
+        // peripheral. Unrelated peripheral events never confirm this disconnect.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        while !active.disconnect_observed {
+            match tokio::time::timeout_at(deadline, active.events.next()).await {
+                Ok(Some(event)) => record_event(active, event),
+                Ok(None) => { active.events_closed = true; break; },
+                Err(_) => break,
+            }
+        }
+    }
+    if !active.disconnect_observed { active.report.link_state = "unknown"; }
+    active.disconnect_observed
 }
 
 #[cfg(target_os = "macos")]
@@ -185,7 +266,12 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
     if session.active.is_some() { return Err("Disconnect the previous session first.".into()); }
     let (peripheral, name) = session.candidates.get(id).cloned()
         .ok_or("Select an Amazfit candidate from the latest scan.")?;
-    session.active = Some(Active { peripheral, report: ConnectionReport {
+    let adapter = session._adapter.as_ref().ok_or("Scan for watches first.")?;
+    let events = timeout(Duration::from_secs(2), adapter.events()).await
+        .map_err(|_| "Bluetooth event stream initialization timed out")?
+        .map_err(|_| "Bluetooth event stream unavailable")?;
+    session.active = Some(Active { peripheral, events, disconnect_observed: false,
+        status_probe_failed: false, events_closed: false, report: ConnectionReport {
         name, link_state: "unknown", information: DeviceInformation::default(),
         services: Vec::new(), notices: Vec::new(),
     }});
@@ -214,10 +300,15 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
         if clean { session.active = None; }
         return Ok(result);
     }
+    // connect() returned successfully and supplied its GATT snapshot.
+    // Preserve that evidence even if a later status request fails.
+    cache_services(active);
+    active.report.link_state = "connected";
+    drain_events(active);
     refresh_link(active).await;
     if active.report.link_state == "connected" {
         trace_stage("BLE link confirmed");
-        active.report.notices.push("BLE link established. Device information is optional; Huami authentication has not been attempted.".into());
+        active.report.notices.push("Initial BLE link confirmed. Cached GATT services are not proof of current connection. Huami authentication has not been attempted.".into());
     } else {
         trace_stage("BLE link not confirmed");
         active.report.notices.push("The OS did not confirm the link. Disconnect before retrying.".into());
@@ -229,7 +320,6 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
 async fn inspect_selected(active: &mut Active, generation: &AtomicU64, start: u64) -> ConnectionReport {
     refresh_link(active).await;
     if active.report.link_state != "connected" { return active.report.clone(); }
-    active.report.services.clear();
     active.report.information = DeviceInformation::default();
     trace_stage("optional device information requested");
     // Services are cached by macOS connect(); no additional discovery request.
@@ -238,10 +328,8 @@ async fn inspect_selected(active: &mut Active, generation: &AtomicU64, start: u6
     let mut count = 0;
     for service in active.peripheral.services().into_iter().take(64) {
         let uuid = service.uuid.to_string();
-        let mut info = ServiceInfo { uuid: uuid.clone(), characteristics: Vec::new() };
         for characteristic in service.characteristics.into_iter().take(128) {
             let char_uuid = characteristic.uuid.to_string();
-            info.characteristics.push(CharacteristicInfo { uuid: char_uuid.clone(), properties: format!("{:?}", characteristic.properties) });
             let Some(label) = read_label(&uuid, &char_uuid) else { continue; };
             if halted || count >= 5 || !characteristic.properties.contains(CharPropFlags::READ) { continue; }
             if tokio::time::Instant::now() >= deadline { halted = true; continue; }
@@ -268,7 +356,6 @@ async fn inspect_selected(active: &mut Active, generation: &AtomicU64, start: u6
                 }
             }
         }
-        active.report.services.push(info);
     }
     if halted {
         active.report.notices.push("Information read interrupted or unavailable. Remaining reads skipped; disconnect before retrying diagnostics.".into());
@@ -277,7 +364,8 @@ async fn inspect_selected(active: &mut Active, generation: &AtomicU64, start: u6
         let clean = stop_link(active).await;
         if !clean { active.report.link_state = "unknown"; }
     } else { refresh_link(active).await; }
-    if active.report.notices.len() > 8 { active.report.notices.drain(..active.report.notices.len()-8); }
+    let excess = active.report.notices.len().saturating_sub(8);
+    if excess > 0 { active.report.notices.drain(..excess); }
     trace_stage("optional device information finished");
     active.report.clone()
 }

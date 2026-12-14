@@ -85,7 +85,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     <div className="section-top"><div><h2>Device connection</h2><p>{transport}</p></div><button className="primary" disabled={!!busy || session} onClick={() => void scan()}>Scan for watches</button></div>
     <p>Connect only to your own watch. Keep it nearby; if the phone holds the connection, temporarily turn Bluetooth off in iPhone Settings and try again. Do not unpair or reset the watch.</p>
     <div className="link-status" role="status"><span className={'link-dot ' + (busy ? 'pending' : statusWarning ? 'unknown' : report?.link_state === 'connected' ? 'online' : report?.link_state === 'disconnected' ? 'offline' : 'unknown')} />
-      <strong>{cancelRequested ? 'Cancel requested — releasing Bluetooth…' : busy || (statusWarning ? 'Status unknown' : report?.link_state === 'connected' ? 'BLE connected' : report?.link_state === 'disconnected' ? 'Disconnected' : session ? 'Connection not confirmed' : 'Not connected')}</strong>
+      <strong>{cancelRequested ? 'Cancel requested — releasing Bluetooth…' : busy || (statusWarning ? 'Status unknown' : report?.link_state === 'connected' ? 'BLE connected' : report?.link_state === 'disconnected' ? 'Disconnected' : session ? 'Connection status unknown — disconnect before retrying' : 'Not connected')}</strong>
       {(busy === 'Connecting…' || busy === 'Reading device information…') && <button className="secondary" disabled={cancelRequested} onClick={() => void cancel()}>Cancel</button>}
     </div>
     {statusWarning && <p className="diagnostic">{statusWarning}</p>}
@@ -99,11 +99,12 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     {session && <div className="connection-actions"><button className="secondary" disabled={!!busy} onClick={() => void refresh()}>Refresh connection status</button><button className="secondary" disabled={!!busy} onClick={() => void disconnect()}>Disconnect</button><button className="secondary" disabled={!!busy || report?.link_state !== 'connected' || report.notices.some(n => n.startsWith('Information read interrupted'))} onClick={() => void inspect()}>Read device information (optional)</button></div>}
     {report && <div className="connection-report">
       <h3>{report.name}</h3>
+      {report.link_state === 'unknown' && <p className="diagnostic">Current connection is unconfirmed. No additional native status probes after timeout. Use Disconnect before reconnecting.</p>}
       <p><strong>BLE link:</strong> {report.link_state} (last checked) · <strong>Huami authentication:</strong> not attempted</p>
       <dl className="device-info">{Object.entries(report.information).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Not reported'}</dd></div>)}</dl>
-      <p>{report.services.length} discovered GATT service(s). Device information is read only when explicitly requested.</p>
+      <p>{report.services.length} cached GATT service(s) from initial connection. Available even if the link later drops; device information is optional.</p>
       {report.notices.map((notice,i) => <p className="diagnostic" key={i}>{notice}</p>)}
-      <details><summary>GATT services and characteristic properties</summary>{report.services.map(service => <div className="gatt-service" key={service.uuid}><strong>{service.uuid}</strong>{service.characteristics.map(characteristic => <p key={characteristic.uuid}>{characteristic.uuid} · {characteristic.properties}</p>)}</div>)}</details>
+      <details><summary>GATT services and characteristic properties (cached)</summary>{report.services.map(service => <div className="gatt-service" key={service.uuid}><strong>{service.uuid}</strong>{service.characteristics.map(characteristic => <p key={characteristic.uuid}>{characteristic.uuid} · {characteristic.properties}</p>)}</div>)}</details>
     </div>}
     <p className="fine">Watch-face transfer is not implemented. BLE connection does not establish Huami authentication or format compatibility. D2 remains open.</p>
   </section>;
