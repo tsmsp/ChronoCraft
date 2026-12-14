@@ -13,7 +13,9 @@
 - [ ] Phase 04B.2c - Remaining header fields and device compatibility
 - [x] Phase 04B.3a - Experimental three-pointer layout serializer (original dial byte-exact; variable geometry tested with synthetic bitmaps)
 - [ ] Phase 04B.3b - Validate full variable-layout ZAB build on Mac
-- [ ] Phase 04B.3c - Independent identity, additional pointers and sensor complications
+- [x] Phase 04B.3c.1 - Read-only complication differential probe (Heritage reference and synthetic tests)
+- [ ] Phase 04B.3c.2 - Map battery and steps fields from controlled official samples
+- [ ] Phase 04B.3c.3 - Compile additional pointers and sensor complications; independent identity
 - [ ] Phase 05 - Independent Package Validation
 - [ ] Phase 06 - Desktop Studio and Visual Editor
 - [ ] Phase 07 - Layer Management and Design Engine
