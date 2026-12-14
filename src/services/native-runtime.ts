@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.3.2', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.4.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 
@@ -36,6 +36,7 @@ export async function saveBin(filename: string, bytes: Uint8Array): Promise<bool
 export interface ConnectionReport {
   name: string;
   link_state: 'connected' | 'disconnected' | 'unknown';
+  auth_state: string;
   information: {
     manufacturer: string | null;
     model: string | null;
@@ -62,4 +63,9 @@ export async function cancelBleOperation(): Promise<void> {
 }
 export async function inspectWatch(): Promise<ConnectionReport> {
   return invoke<ConnectionReport>('inspect_watch');
+}
+
+export async function authenticateWatch(key: string): Promise<ConnectionReport> {
+  if (!isTauri()) throw new Error('Native authentication requires ChronoCraft Desktop.');
+  return invoke<ConnectionReport>('authenticate_watch', { key });
 }

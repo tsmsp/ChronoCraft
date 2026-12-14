@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch } from '../../services/native-runtime';
+import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch, authenticateWatch } from '../../services/native-runtime';
 import type { ScanResult, ConnectionReport } from '../../services/native-runtime';
 
 export function DevicePanel({ transport, onConnection }: { transport: string; onConnection: (report: ConnectionReport | null) => void }) {
@@ -10,6 +10,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   const [report, setReport] = useState<ConnectionReport | null>(null);
   const [session, setSession] = useState(false);
   const lock = useRef(false);
+  const keyInput = useRef<HTMLInputElement>(null);
   const [cancelRequested, setCancelRequested] = useState(false);
   const [statusWarning, setStatusWarning] = useState('');
   const device = result?.devices.find(d => d.id === selected);
@@ -69,6 +70,15 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   function inspect() {
     return operation('Reading device information…', async () => { publish(await inspectWatch()); });
   }
+  function authenticate() {
+    if (lock.current || report?.link_state !== 'connected' || report.auth_state !== 'not attempted' || !keyInput.current) return;
+    const key = keyInput.current.value.trim();
+    keyInput.current.value = '';
+    if (!/^(?:0x)?[0-9a-f]{32}$/i.test(key)) {
+      setError('Enter the 32-digit hexadecimal auth key for your own watch.'); return;
+    }
+    return operation('Authenticating Huami…', async () => { publish(await authenticateWatch(key)); });
+  }
   function refresh() {
     return operation('Checking connection…', async () => {
       const value = await watchConnectionStatus();
@@ -86,7 +96,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     <p>Connect only to your own watch. Keep it nearby; if the phone holds the connection, temporarily turn Bluetooth off in iPhone Settings and try again. Do not unpair or reset the watch.</p>
     <div className="link-status" role="status"><span className={'link-dot ' + (busy ? 'pending' : statusWarning ? 'unknown' : report?.link_state === 'connected' ? 'online' : report?.link_state === 'disconnected' ? 'offline' : 'unknown')} />
       <strong>{cancelRequested ? 'Cancel requested — releasing Bluetooth…' : busy || (statusWarning ? 'Status unknown' : report?.link_state === 'connected' ? 'BLE connected' : report?.link_state === 'disconnected' ? 'Disconnected' : session ? 'Connection status unknown — disconnect before retrying' : 'Not connected')}</strong>
-      {(busy === 'Connecting…' || busy === 'Reading device information…') && <button className="secondary" disabled={cancelRequested} onClick={() => void cancel()}>Cancel</button>}
+      {(busy === 'Connecting…' || busy === 'Reading device information…' || busy === 'Authenticating Huami…') && <button className="secondary" disabled={cancelRequested} onClick={() => void cancel()}>Cancel</button>}
     </div>
     {statusWarning && <p className="diagnostic">{statusWarning}</p>}
     {error && <p className="diagnostic" role="alert">{error}</p>}
@@ -100,7 +110,13 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     {report && <div className="connection-report">
       <h3>{report.name}</h3>
       {report.link_state === 'unknown' && <p className="diagnostic">Current connection is unconfirmed. No additional native status probes after timeout. Use Disconnect before reconnecting.</p>}
-      <p><strong>BLE link:</strong> {report.link_state} (last checked) · <strong>Huami authentication:</strong> not attempted</p>
+      <p><strong>BLE link:</strong> {report.link_state} (last checked) · <strong>Huami authentication:</strong> {report.auth_state}</p>
+      {report.link_state === 'connected' && report.auth_state === 'not attempted' && <div className="auth-panel">
+        <h4>Authenticate your watch</h4><p>Use the existing auth key from your own Zepp-paired watch. No pairing reset, key replacement, or firmware update. Key is not stored.</p>
+        <label htmlFor="huami-key">Auth key (32 hexadecimal digits)</label>
+        <div className="conversion-actions"><input id="huami-key" ref={keyInput} type="password" autoComplete="off" spellCheck={false} maxLength={34} disabled={!!busy} placeholder="Enter auth key" /><button className="primary" disabled={!!busy} onClick={() => void authenticate()}>Authenticate</button></div>
+      </div>}
+      {report.link_state === 'connected' && report.auth_state === 'authenticated' && <p className="auth-confirmed" role="status">Authenticated — watch acknowledged the challenge response.</p>}
       <dl className="device-info">{Object.entries(report.information).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Not reported'}</dd></div>)}</dl>
       <p>{report.services.length} cached GATT service(s) from initial connection. Available even if the link later drops; device information is optional.</p>
       {report.notices.map((notice,i) => <p className="diagnostic" key={i}>{notice}</p>)}

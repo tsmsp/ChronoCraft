@@ -28,7 +28,7 @@ test('React library reuses original package intake', async () => {
 test('native discovery and export are scoped and explicit', async () => {
  const device = await read('src-tauri/src/device.rs'), output = await read('src-tauri/src/export.rs');
  assert.match(device, /start_scan/); assert.match(device, /stop_scan/);
- assert.doesNotMatch(device, /\.write\(|\.pair\(|\.subscribe\(/);
+ assert.doesNotMatch(device.split('async fn discover(')[1].split('fn record_event')[0], /\.write\(|\.pair\(|\.subscribe\(/);
  assert.match(await read('src-tauri/Info.plist'), /NSBluetoothAlwaysUsageDescription/);
  assert.match(output, /blocking_save_file/); assert.match(output, /create_new\(true\)/);
  assert.match(await read('src/features/conversion/ConversionPanel.tsx'), /convertWatchBinary/);
@@ -45,7 +45,7 @@ test('explicit BLE connection has bounded operations and a narrow read allowlist
  assert.match(device, /peripheral\.disconnect\(\)/);
  assert.match(main, /\.manage\(device::DeviceState::default\(\)\)/);
  assert.match(panel, /Connect to selected watch/);
- assert.match(panel, /Huami authentication:<\/strong> not attempted/);
+ assert.match(panel, /Huami authentication:<\/strong> \{report.auth_state\}/);
 });
 
 test('stability: cancellation is independent of the session lock and reads are opt-in', async () => {
@@ -70,4 +70,14 @@ test('cache connection services before optional reads; do not probe removed peri
  assert.match(device, /id == active.peripheral.id\(\)/);
  assert.match(device, /active.status_probe_failed = true/);
  assert.match(device, /active.disconnect_observed \|\| active.events_closed \|\| active.status_probe_failed/);
+});
+
+test('authentication is explicit, existing-key only, and separate from transfer', async () => {
+ const device = await read('src-tauri/src/device.rs'), auth = await read('src-tauri/src/huami_auth.rs'), panel = await read('src/features/device/DevicePanel.tsx');
+ assert.match(device, /c.service_uuid.to_string\(\) == AUTH_SERVICE/);
+ assert.match(device, /confirmed\(&n.value\)/);
+ assert.match(auth, /\[0x82, 0x00, 0x02, 0x01, 0x00\]/);
+ assert.match(panel, /type="password"/);
+ assert.match(panel, /keyInput.current.value = ''/);
+ assert.doesNotMatch(panel, /localStorage|sessionStorage/);
 });

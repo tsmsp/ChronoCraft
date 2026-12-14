@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod device;
+mod huami_auth;
 mod export;
 
 #[derive(serde::Serialize)]
@@ -23,7 +24,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(device::DeviceState::default())
-        .invoke_handler(tauri::generate_handler![runtime_info, device::scan_nearby, device::connect_watch, device::cancel_ble_operation, device::inspect_watch, device::watch_connection_status, device::disconnect_watch, export::save_bin])
+        .invoke_handler(tauri::generate_handler![runtime_info, device::scan_nearby, device::connect_watch, device::cancel_ble_operation, device::inspect_watch, device::authenticate_watch, device::watch_connection_status, device::disconnect_watch, export::save_bin])
         .run(tauri::generate_context!())
         .expect("ChronoCraft desktop runtime failed");
 }

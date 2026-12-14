@@ -50,6 +50,7 @@ pub struct ServiceInfo {
 pub struct ConnectionReport {
     name: String,
     link_state: &'static str,
+    auth_state: &'static str,
     information: DeviceInformation,
     services: Vec<ServiceInfo>,
     notices: Vec<String>,
@@ -183,6 +184,7 @@ fn record_event(active: &mut Active, event: CentralEvent) {
             }
             active.disconnect_observed = true;
             active.report.link_state = "disconnected";
+            active.report.auth_state = "not attempted";
         }
     }
 }
@@ -237,6 +239,7 @@ async fn refresh_link(active: &mut Active) {
         },
     }
     drain_events(active);
+    if active.report.link_state != "connected" { active.report.auth_state = "not attempted"; }
 }
 
 #[cfg(target_os = "macos")]
@@ -258,6 +261,7 @@ async fn stop_link(active: &mut Active) -> bool {
         }
     }
     if !active.disconnect_observed { active.report.link_state = "unknown"; }
+    active.report.auth_state = "not attempted";
     active.disconnect_observed
 }
 
@@ -272,7 +276,7 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
         .map_err(|_| "Bluetooth event stream unavailable")?;
     session.active = Some(Active { peripheral, events, disconnect_observed: false,
         status_probe_failed: false, events_closed: false, report: ConnectionReport {
-        name, link_state: "unknown", information: DeviceInformation::default(),
+        name, link_state: "unknown", auth_state: "not attempted", information: DeviceInformation::default(),
         services: Vec::new(), notices: Vec::new(),
     }});
     let active = session.active.as_mut().expect("active assigned");
@@ -368,6 +372,87 @@ async fn inspect_selected(active: &mut Active, generation: &AtomicU64, start: u6
     if excess > 0 { active.report.notices.drain(..excess); }
     trace_stage("optional device information finished");
     active.report.clone()
+}
+
+
+#[cfg(target_os = "macos")]
+async fn existing_key_exchange(active: &mut Active, key: &[u8;16]) -> Result<(), &'static str> {
+    use crate::huami_auth::{AUTH_SERVICE, AUTH_CHAR, CHALLENGE_REQUEST, challenge_response, confirmed};
+    use btleplug::api::WriteType;
+    // Bind the only permitted write target to the discovered service and properties.
+    let characteristic = active.peripheral.characteristics().into_iter().find(|c|
+        c.service_uuid.to_string() == AUTH_SERVICE && c.uuid.to_string() == AUTH_CHAR
+        && c.properties.contains(CharPropFlags::NOTIFY)
+        && c.properties.contains(CharPropFlags::WRITE_WITHOUT_RESPONSE)
+    ).ok_or("Expected GTR 2/2e authentication characteristic unavailable.")?;
+    let mut incoming = active.peripheral.notifications().await.map_err(|_| "Notification stream unavailable")?;
+    active.peripheral.subscribe(&characteristic).await.map_err(|_| "Auth notification subscription failed")?;
+    active.peripheral.write(&characteristic, &CHALLENGE_REQUEST, WriteType::WithoutResponse).await.map_err(|_| "Challenge request failed")?;
+    let response = loop {
+        let n = incoming.next().await.ok_or("Notification stream ended")?;
+        if n.uuid != characteristic.uuid || n.value.first() != Some(&0x10) { continue; }
+        break challenge_response(key, &n.value)?;
+    };
+    active.peripheral.write(&characteristic, &response[..], WriteType::WithoutResponse).await.map_err(|_| "Challenge response write failed")?;
+    loop {
+        let n = incoming.next().await.ok_or("Notification stream ended")?;
+        if n.uuid != characteristic.uuid || n.value.first() != Some(&0x10) { continue; }
+        if confirmed(&n.value) { return Ok(()); }
+        return Err("Watch rejected authentication or returned an unsupported reply.");
+    }
+}
+
+#[tauri::command]
+pub async fn authenticate_watch(state: tauri::State<'_, DeviceState>, key: String) -> Result<ConnectionReport, String> {
+    // No persistence: avoid storing any credential until physical authentication is proven.
+    let key = zeroize::Zeroizing::new(key);
+    let key = crate::huami_auth::parse_key(&key).map_err(str::to_string)?;
+    let mut session = state.0.try_lock().map_err(|_| "Bluetooth operation already running")?;
+    #[cfg(target_os = "macos")]
+    {
+        let start = state.1.load(Ordering::Acquire);
+        let active = session.active.as_mut().ok_or("Connect your watch first.")?;
+        refresh_link(active).await;
+        if active.report.link_state != "connected" { return Err("BLE link is not confirmed.".into()); }
+        if !matches!(active.report.name.to_ascii_lowercase().as_str(), "amazfit gtr 2" | "amazfit gtr 2e") {
+            return Err("Authentication is limited to advertised GTR 2/2e devices.".into());
+        }
+        if active.report.auth_state != "not attempted" {
+            return Err("Disconnect and reconnect before a new authentication attempt.".into());
+        }
+        trace_stage("existing-key authentication requested");
+        let outcome = tokio::select! {
+            biased;
+            _ = cancelled(&state.1, start) => Err("Authentication canceled"),
+            result = timeout(Duration::from_secs(12), existing_key_exchange(active, &key)) => {
+                match result { Ok(result) => result, Err(_) => Err("Authentication timed out") }
+            }
+        };
+        match outcome {
+            Ok(()) => {
+                active.report.auth_state = "authenticated";
+                refresh_link(active).await;
+                if active.report.link_state == "connected" && active.report.auth_state == "authenticated" {
+                    active.report.notices.push("Watch acknowledged existing-key authentication.".into());
+                    trace_stage("authentication acknowledged");
+                } else {
+                    active.report.auth_state = "not attempted";
+                    active.report.notices.push("Authentication reply received but BLE link no longer confirmed.".into());
+                }
+            },
+            Err(message) => {
+                // Do not retry on the same session; a native request may still be pending.
+                let clean = stop_link(active).await;
+                active.report.auth_state = "failed — reconnect required";
+                active.report.notices.push(message.into());
+                if !clean { active.report.notices.push("Disconnect not confirmed; restart ChronoCraft if needed.".into()); }
+                trace_stage("authentication failed or canceled; cleanup requested");
+            }
+        }
+        Ok(active.report.clone())
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = (&mut session, key); Err("Authentication currently requires macOS".into()) }
 }
 
 #[tauri::command]
