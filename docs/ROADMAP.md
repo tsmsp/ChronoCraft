@@ -1,17 +1,18 @@
 # ChronoCraft Roadmap
 
 - [x] Phase 01 - Project Foundation
-- [ ] Phase 02 - Device Proof of Concept
-- [ ] Phase 03 - Core Engine
-- [ ] Phase 04 - Visual Editor
-- [ ] Phase 05 - Layer Management
-- [ ] Phase 06 - Dial Designer
-- [ ] Phase 07 - Hand Designer
-- [ ] Phase 08 - Materials and Textures
+- [x] Phase 02 - Device Proof of Concept (official export installed and displayed on GTR 2)
+- [x] Phase 03A - Binary Inspector (Heritage 01 reference)
+- [ ] Phase 03B - Source binary and index analysis; differential tests
+- [ ] Phase 04 - Independent Binary Compiler
+- [ ] Phase 05 - Independent Package Validation
+- [ ] Phase 06 - Desktop Studio and Visual Editor
+- [ ] Phase 07 - Layer Management and Design Engine
+- [ ] Phase 08 - Materials, Textures and Hand Designer
 - [ ] Phase 09 - Complications Engine
-- [ ] Phase 10 - Device Compiler
+- [ ] Phase 10 - Device Integration
 - [ ] Phase 11 - Always-on Display
 - [ ] Phase 12 - Template Library
 - [ ] Phase 13 - Desktop Distribution
 
-Each phase requires validation before progression. Phase 01 covers repository setup and documentation. Phase 02 requires successful installation and testing on the physical GTR 2.
+Each phase requires validation before progression. Physical display of the official export is confirmed; independent export, duplicate pointers, motion and persistence are not established by the photograph alone.

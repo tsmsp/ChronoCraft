@@ -12,3 +12,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Local device packages and inspection output
+*.zab
+*-inspection/
