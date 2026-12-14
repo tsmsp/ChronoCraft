@@ -3,7 +3,8 @@
 - [x] Phase 01 - Project Foundation
 - [x] Phase 02 - Device Proof of Concept (official export installed and displayed on GTR 2)
 - [x] Phase 03A - Binary Inspector (Heritage 01 reference)
-- [ ] Phase 03B - Source binary and index analysis; differential tests
+- [x] Phase 03B.1 - UIHH source decompression (byte-identical Heritage 01 reference)
+- [ ] Phase 03B.2 - Header and resource index semantics; differential tests
 - [ ] Phase 04 - Independent Binary Compiler
 - [ ] Phase 05 - Independent Package Validation
 - [ ] Phase 06 - Desktop Studio and Visual Editor
