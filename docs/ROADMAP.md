@@ -48,3 +48,5 @@ Each phase requires validation before progression. Physical display of the offic
 - [ ] GTR42 resizing and full analog/hybrid conversion
 - [ ] Integrate validated conversion into ZIP library and implement device transfer
 - [ ] Resume graphical editor features only after installation gate passes
+
+- [x] Device-first Studio v0.11: shared conversion engine, reference selection, control download, per-card experimental conversion and preview (implementation; browser and watch QA pending)

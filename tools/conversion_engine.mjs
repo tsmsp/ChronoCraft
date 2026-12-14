@@ -1,7 +1,9 @@
 // Native conversion proof of concept, based on observed legacy descriptors and
 // the public GTR2 field schema. No third-party implementation is incorporated.
-import { scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping } from './watch_importer.mjs';
+import { scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip } from './watch_importer.mjs';
 
+
+export function createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip}){
 function fields(data){
   let p=0;const list=[];
   function v(){let n=0n;for(let i=0;i<10;i++){if(p>=data.length)throw Error('Truncated varint');const b=data[p++];n|=BigInt(b&127)<<BigInt(i*7);if(!(b&128))return n;}throw Error('Oversized varint');}
@@ -21,7 +23,7 @@ const num=(tag,n)=>join([vi(tag*8),vi(n)]);
 const msg=(tag,b)=>join([vi(tag*8+2),vi(b.length),b]);
 const le=(n)=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,n,true);return a;};
 
-export function parseLegacyClock(data){
+function parseLegacyClock(data){
   const blocks=scanDial(data),index=legacyIndex(data,blocks);
   if(!index||index.resolution!==454||data[16]!==40)throw Error('Only indexed GTR 47 mm / 454x454 legacy format is supported in this proof of concept');
   const v=new DataView(data.buffer,data.byteOffset,data.byteLength),length=v.getUint32(56,true);
@@ -77,7 +79,7 @@ function previewBitmap(data,plan){
   for(let y=0;y<306;y++)for(let x=0;x<306;x++){const i=(Math.floor(y*454/306)*454+Math.floor(x*454/306))*4;out.set(pixels.subarray(i,i+4),(y*306+x)*4);}
   return bitmap(306,306,out);
 }
-export function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
+function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   if(!heritageMapping(referenceDial,scanDial(referenceDial)))throw Error('Exact Heritage reference layout required');
   const plan=parseLegacyClock(data);
   if(plan.omitted.length&&!allowPartial)throw Error('Conversion would omit: '+plan.omitted.join(', ')+'; explicitly opt in to the partial clock experiment');
@@ -105,7 +107,7 @@ export function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
   return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:plan.pairs.map(p=>p.kind),separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
 }
-export function encodeRawReference(dial,reference){
+function encodeRawReference(dial,reference){
   if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');
   // Raw blocks are recognized by the existing decoder; hardware acceptance is not established.
   const chunks=[],head=reference.slice(0,40);
@@ -117,3 +119,29 @@ export function encodeRawReference(dial,reference){
   if(decoded.length!==dial.length||!decoded.every((b,i)=>b===dial[i]))throw Error('Target decode round-trip mismatch');
   return source;
 }
+
+
+async function readReferencePackage(bytes){
+  const z=await readZip(bytes),member=async n=>{const entries=z.entries.filter(e=>e.name===n);if(entries.length!==1)throw Error('Missing or ambiguous '+n);return z.read(entries[0]);};
+  const manifest=JSON.parse(new TextDecoder().decode(await member('manifest.json')));
+  if(manifest.configVersion!=='nonOS'||manifest.zpks?.length!==1)throw Error('Use the original Heritage ZAB');
+  const dial=await member('dial.bin'),inner=await readZip(await member(manifest.zpks[0].name));
+  const entries=inner.entries.filter(e=>e.name==='source.bin');if(entries.length!==1)throw Error('Missing source.bin');
+  const source=await inner.read(entries[0]),decoded=decodeUIHH(source);
+  if(!heritageMapping(dial,scanDial(dial))||decoded.length!==dial.length||!decoded.every((b,i)=>b===dial[i]))throw Error('Reference layout or source/dial mismatch');
+  return {dial,source};
+}
+function inspectConversionInput(bytes){
+  const data=decodeLegacyDial(bytes),{blocks,...plan}=parseLegacyClock(data);
+  return {...plan,resources:blocks.length};
+}
+function convertWatchBinary(bytes,reference,options={}){
+  const data=decodeLegacyDial(bytes),{dial,report}=compileDigitalClock(data,reference.dial,options),source=encodeRawReference(dial,reference.source);
+  const b=scanDial(dial)[0],rgba=new Uint8ClampedArray(b.end-b.start);
+  for(let i=0;i<rgba.length;i+=4){rgba[i]=dial[b.start+i+2];rgba[i+1]=dial[b.start+i+1];rgba[i+2]=dial[b.start+i];rgba[i+3]=dial[b.start+i+3];}
+  return {source,preview:{name:'Converted clock preview',width:b.width,height:b.height,rgba},report:{...report,bytes:source.length,decodedMatchesDial:true}};
+}
+
+return {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary};
+}
+export const {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary}=createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip});

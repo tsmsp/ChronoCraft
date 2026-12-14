@@ -2,18 +2,9 @@
 import { readFile,writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { readZip,decodeUIHH,decodeLegacyDial,heritageMapping,scanDial } from './watch_importer.mjs';
-import { parseLegacyClock,compileDigitalClock,encodeRawReference } from './conversion_engine.mjs';
+import { parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage } from './conversion_engine.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
-async function reference(path){
-  const z=await readZip(await readFile(path)),member=async(n)=>{const e=z.entries.filter(e=>e.name===n);if(e.length!==1)throw Error('Missing/ambiguous '+n);return z.read(e[0]);};
-  const manifest=JSON.parse(new TextDecoder().decode(await member('manifest.json')));
-  if(manifest.configVersion!=='nonOS'||manifest.zpks?.length!==1)throw Error('Requires the original Heritage ZAB');
-  const dial=await member('dial.bin'),inner=await readZip(await member(manifest.zpks[0].name));
-  const entry=inner.entries.filter(e=>e.name==='source.bin');if(entry.length!==1)throw Error('Missing source');
-  const source=await inner.read(entry[0]),decoded=decodeUIHH(source);
-  if(!heritageMapping(dial,scanDial(dial))||decoded.length!==dial.length||!decoded.every((b,i)=>b===dial[i]))throw Error('Reference mismatch');
-  return {dial,source};
-}
+async function reference(path){return readReferencePackage(await readFile(path));}
 async function main(){
   const [command,input,ref,output,...flags]=process.argv.slice(2);
   if(command==='control'&&input&&ref&&!output){
