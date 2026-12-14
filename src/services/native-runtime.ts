@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 
 export interface RuntimeInfo {
   version: string;
@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.4.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.5.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 
@@ -37,6 +37,7 @@ export interface ConnectionReport {
   name: string;
   link_state: 'connected' | 'disconnected' | 'unknown';
   auth_state: string;
+  transfer_attempted: boolean;
   information: {
     manufacturer: string | null;
     model: string | null;
@@ -68,4 +69,17 @@ export async function inspectWatch(): Promise<ConnectionReport> {
 export async function authenticateWatch(key: string): Promise<ConnectionReport> {
   if (!isTauri()) throw new Error('Native authentication requires ChronoCraft Desktop.');
   return invoke<ConnectionReport>('authenticate_watch', { key });
+}
+
+export interface TransferProgress {
+  stage: string;
+  acknowledged: number;
+  total: number;
+}
+export async function installOriginalControl(bytes: Uint8Array, onProgress: (progress: TransferProgress) => void): Promise<ConnectionReport> {
+  if (!isTauri()) throw new Error('Native transfer requires ChronoCraft Desktop.');
+  if (bytes.length !== 348887) throw new Error('Original Heritage BIN required.');
+  const progress = new Channel<TransferProgress>();
+  progress.onmessage = onProgress;
+  return invoke<ConnectionReport>('install_original_control', { bytes: Array.from(bytes), progress });
 }

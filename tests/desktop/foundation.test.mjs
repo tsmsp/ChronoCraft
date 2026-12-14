@@ -81,3 +81,14 @@ test('authentication is explicit, existing-key only, and separate from transfer'
  assert.match(panel, /keyInput.current.value = ''/);
  assert.doesNotMatch(panel, /localStorage|sessionStorage/);
 });
+
+test('native watch transfer is restricted to the positive control', async () => {
+ const device = await read('src-tauri/src/device.rs');
+ const transfer = await read('src-tauri/src/watch_transfer.rs');
+ const panel = await read('src/features/device/DevicePanel.tsx');
+ assert.match(transfer, /bb21658400c82fade206397d83e90c4ea8db59f45b3f6a9466a41986cdd9751d/);
+ assert.match(device, /active.report.auth_state != "authenticated"/);
+ assert.match(transfer, /acknowledged_offset/);
+ assert.match(transfer, /command\(p,&control,&mut stream,&\[0xd6\]\)/);
+ assert.match(panel, /Install on Watch/);
+});

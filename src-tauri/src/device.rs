@@ -51,6 +51,7 @@ pub struct ConnectionReport {
     name: String,
     link_state: &'static str,
     auth_state: &'static str,
+    transfer_attempted: bool,
     information: DeviceInformation,
     services: Vec<ServiceInfo>,
     notices: Vec<String>,
@@ -276,7 +277,7 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
         .map_err(|_| "Bluetooth event stream unavailable")?;
     session.active = Some(Active { peripheral, events, disconnect_observed: false,
         status_probe_failed: false, events_closed: false, report: ConnectionReport {
-        name, link_state: "unknown", auth_state: "not attempted", information: DeviceInformation::default(),
+        name, link_state: "unknown", auth_state: "not attempted", transfer_attempted: false, information: DeviceInformation::default(),
         services: Vec::new(), notices: Vec::new(),
     }});
     let active = session.active.as_mut().expect("active assigned");
@@ -312,7 +313,7 @@ async fn connect_selected(session: &mut Session, id: &str, generation: &AtomicU6
     refresh_link(active).await;
     if active.report.link_state == "connected" {
         trace_stage("BLE link confirmed");
-        active.report.notices.push("Initial BLE link confirmed. Cached GATT services are not proof of current connection. Huami authentication has not been attempted.".into());
+        active.report.notices.push("Initial BLE link confirmed. Cached GATT services are not proof of current connection.".into());
     } else {
         trace_stage("BLE link not confirmed");
         active.report.notices.push("The OS did not confirm the link. Disconnect before retrying.".into());
@@ -453,6 +454,52 @@ pub async fn authenticate_watch(state: tauri::State<'_, DeviceState>, key: Strin
     }
     #[cfg(not(target_os = "macos"))]
     { let _ = (&mut session, key); Err("Authentication currently requires macOS".into()) }
+}
+
+
+#[tauri::command]
+pub async fn install_original_control(state: tauri::State<'_, DeviceState>, bytes: Vec<u8>, progress: tauri::ipc::Channel<crate::watch_transfer::TransferProgress>) -> Result<ConnectionReport, String> {
+    crate::watch_transfer::validate_control(&bytes)?;
+    let mut session = state.0.try_lock().map_err(|_| "Bluetooth operation already running")?;
+    #[cfg(target_os = "macos")]
+    {
+        let start = state.1.load(Ordering::Acquire);
+        let active = session.active.as_mut().ok_or("Connect your watch first.")?;
+        refresh_link(active).await;
+        if active.report.link_state != "connected" || active.report.auth_state != "authenticated" {
+            return Err("An authenticated BLE session is required.".into());
+        }
+        if !active.report.name.eq_ignore_ascii_case("Amazfit GTR 2e") {
+            return Err("Positive-control transfer is restricted to the tested GTR 2e.".into());
+        }
+        if active.report.transfer_attempted {
+            return Err("Reconnect before another transfer attempt.".into());
+        }
+        active.report.transfer_attempted = true;
+        trace_stage("original control transfer requested");
+        let result = tokio::select! {
+            biased;
+            _ = cancelled(&state.1,start) => Err("Transfer canceled; installation unconfirmed.".into()),
+            result = timeout(Duration::from_secs(240),crate::watch_transfer::send(&active.peripheral,&bytes,&progress)) => {
+                match result { Ok(result) => result, Err(_) => Err("Transfer deadline exceeded; installation unconfirmed.".into()) }
+            }
+        };
+        match result {
+            Ok(()) => {
+                active.report.notices.push("Watch acknowledged transfer finalization. Verify the actual watch face on the watch.".into());
+                trace_stage("watch face finalization acknowledged");
+                refresh_link(active).await;
+                Ok(active.report.clone())
+            },
+            Err(message) => {
+                let clean = stop_link(active).await;
+                trace_stage("transfer stopped; disconnect requested");
+                Err(format!("{message} {} Do not reset the watch; check its display before another attempt.", if clean { "Disconnected." } else { "Disconnect not confirmed." }))
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    { let _ = (&mut session, progress); Err("Watch transfer requires macOS".into()) }
 }
 
 #[tauri::command]

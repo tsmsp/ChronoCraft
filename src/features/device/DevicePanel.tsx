@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch, authenticateWatch } from '../../services/native-runtime';
-import type { ScanResult, ConnectionReport } from '../../services/native-runtime';
+import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch, authenticateWatch, installOriginalControl } from '../../services/native-runtime';
+import type { ScanResult, ConnectionReport, TransferProgress } from '../../services/native-runtime';
+
+import { readReferencePackage } from '../../../tools/conversion_engine.mjs';
 
 export function DevicePanel({ transport, onConnection }: { transport: string; onConnection: (report: ConnectionReport | null) => void }) {
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -11,6 +13,11 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   const [session, setSession] = useState(false);
   const lock = useRef(false);
   const keyInput = useRef<HTMLInputElement>(null);
+  const controlInput = useRef<HTMLInputElement>(null);
+  const [control, setControl] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [progress, setProgress] = useState<TransferProgress | null>(null);
+  const [installed, setInstalled] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
   const [statusWarning, setStatusWarning] = useState('');
   const device = result?.devices.find(d => d.id === selected);
@@ -79,6 +86,29 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     }
     return operation('Authenticating Huami…', async () => { publish(await authenticateWatch(key)); });
   }
+  function loadControl(file: File | undefined) {
+    if (!file) return;
+    return operation('Validating original ZAB…', async () => {
+      setControl(null); setConfirmed(false); setProgress(null); setInstalled(false);
+      if (file.size > 64 * 1024 * 1024) throw new Error('Reference exceeds 64 MiB.');
+      const reference = await readReferencePackage(new Uint8Array(await file.arrayBuffer()));
+      if (reference.source.length !== 348887) throw new Error('Use the original Heritage ZAB.');
+      setControl({ name: file.name, bytes: reference.source });
+    });
+  }
+  function install() {
+    if (!control || !confirmed || report?.link_state !== 'connected' || report.auth_state !== 'authenticated' || report.transfer_attempted) return;
+    return operation('Installing original watch face…', async () => {
+      setProgress(null); setInstalled(false); setConfirmed(false);
+      try {
+        publish(await installOriginalControl(control.bytes, setProgress));
+        setInstalled(true);
+      } catch (e) {
+        try { publish(await watchConnectionStatus()); } catch { publish(null); }
+        throw e;
+      }
+    });
+  }
   function refresh() {
     return operation('Checking connection…', async () => {
       const value = await watchConnectionStatus();
@@ -96,7 +126,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     <p>Connect only to your own watch. Keep it nearby; if the phone holds the connection, temporarily turn Bluetooth off in iPhone Settings and try again. Do not unpair or reset the watch.</p>
     <div className="link-status" role="status"><span className={'link-dot ' + (busy ? 'pending' : statusWarning ? 'unknown' : report?.link_state === 'connected' ? 'online' : report?.link_state === 'disconnected' ? 'offline' : 'unknown')} />
       <strong>{cancelRequested ? 'Cancel requested — releasing Bluetooth…' : busy || (statusWarning ? 'Status unknown' : report?.link_state === 'connected' ? 'BLE connected' : report?.link_state === 'disconnected' ? 'Disconnected' : session ? 'Connection status unknown — disconnect before retrying' : 'Not connected')}</strong>
-      {(busy === 'Connecting…' || busy === 'Reading device information…' || busy === 'Authenticating Huami…') && <button className="secondary" disabled={cancelRequested} onClick={() => void cancel()}>Cancel</button>}
+      {(busy === 'Connecting…' || busy === 'Reading device information…' || busy === 'Authenticating Huami…' || busy === 'Installing original watch face…') && <button className="secondary" disabled={cancelRequested} onClick={() => void cancel()}>Cancel</button>}
     </div>
     {statusWarning && <p className="diagnostic">{statusWarning}</p>}
     {error && <p className="diagnostic" role="alert">{error}</p>}
@@ -117,11 +147,23 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
         <div className="conversion-actions"><input id="huami-key" ref={keyInput} type="password" autoComplete="off" spellCheck={false} maxLength={34} disabled={!!busy} placeholder="Enter auth key" /><button className="primary" disabled={!!busy} onClick={() => void authenticate()}>Authenticate</button></div>
       </div>}
       {report.link_state === 'connected' && report.auth_state === 'authenticated' && <p className="auth-confirmed" role="status">Authenticated — watch acknowledged the challenge response.</p>}
+      {report.name.toLowerCase() === 'amazfit gtr 2e' && report.link_state === 'connected' && report.auth_state === 'authenticated' && <div className="auth-panel">
+        <h4>Install original watch face</h4>
+        <p>Experimental positive control. Only the unchanged official Heritage ZAB is accepted. Keep the watch charged and nearby; disconnect the phone Bluetooth.</p>
+        <input ref={controlInput} type="file" accept=".zab,.zip" hidden onChange={e => {const file=e.currentTarget.files?.[0];e.currentTarget.value='';void loadControl(file);}} />
+        <button className="secondary" disabled={!!busy || report.transfer_attempted} onClick={() => controlInput.current?.click()}>Load original Heritage ZAB</button>
+        {control && <p>{control.name} · {control.bytes.length.toLocaleString()} bytes · native SHA-256 checked before transfer</p>}
+        <label className="partial-opt"><input type="checkbox" checked={confirmed} disabled={!!busy || !control || report.transfer_attempted} onChange={e=>setConfirmed(e.target.checked)} /> I confirm this is the original watch face for my watch and accept the experimental transfer.</label>
+        <button className="primary" disabled={!!busy || !control || !confirmed || report.transfer_attempted} onClick={() => void install()}>Install on Watch</button>
+        {report.transfer_attempted && <p>Reconnect before another attempt.</p>}
+      </div>}
+      {progress && <div className="auth-panel" role="status"><strong>{progress.stage}</strong><progress max={progress.total} value={progress.acknowledged} style={{width:'100%'}}/><p>{Math.floor(progress.acknowledged * 100 / progress.total)}% data acknowledged · {progress.acknowledged.toLocaleString()} / {progress.total.toLocaleString()} bytes</p>{!installed && !busy && <p>Installation not confirmed.</p>}</div>}
+      {installed && <p className="auth-confirmed">Watch acknowledged finalization. Confirm Heritage on the physical watch.</p>}
       <dl className="device-info">{Object.entries(report.information).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Not reported'}</dd></div>)}</dl>
       <p>{report.services.length} cached GATT service(s) from initial connection. Available even if the link later drops; device information is optional.</p>
       {report.notices.map((notice,i) => <p className="diagnostic" key={i}>{notice}</p>)}
       <details><summary>GATT services and characteristic properties (cached)</summary>{report.services.map(service => <div className="gatt-service" key={service.uuid}><strong>{service.uuid}</strong>{service.characteristics.map(characteristic => <p key={characteristic.uuid}>{characteristic.uuid} · {characteristic.properties}</p>)}</div>)}</details>
     </div>}
-    <p className="fine">Watch-face transfer is not implemented. BLE connection does not establish Huami authentication or format compatibility. D2 remains open.</p>
+    <p className="fine">Original control transfer is experimental. Converted files remain blocked. Watch acknowledgement does not establish visual correctness.</p>
   </section>;
 }
