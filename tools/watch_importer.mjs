@@ -142,3 +142,44 @@ export async function inspectWatchPackage(name,data){
   }
   await visit(name,data,0);if(!packages.length)throw Error('No supported resources found'+(warnings.length?': '+warnings[0]:''));return {packages,warnings};
 }
+
+// Collection intake is independent of asset recovery and editor layer limits.
+// Preserve complete input members, including unsupported binaries, without claiming compatibility.
+export async function collectWatchFiles(name,data){
+  const packages=[],warnings=[];let budget=128*1024*1024,visited=0;
+  async function visit(label,bytes,depth){
+    if(++visited>512||depth>3||(budget-=bytes.length)<0)throw Error('Collection expansion limit exceeded');
+    const filename=label.split(' / ').at(-1).split('/').at(-1);
+    const ext=filename.toLowerCase().split('.').at(-1);
+    if(ext==='bin'){
+      if(!bytes.length)throw Error('Empty BIN');
+      if(packages.length>=128)throw Error('Collection file limit reached');
+      packages.push({name:label,filename,format:'BIN',original:bytes.slice()});return;
+    }
+    if(!['zip','zab'].includes(ext))throw Error('Unsupported file extension');
+    const z=await readZip(bytes),members=z.entries.filter(e=>!e.name.endsWith('/')&&!e.name.startsWith('__MACOSX/'));
+    // A ZAB is an entire package; do not expose its internal dial as a separately installable BIN.
+    if(ext==='zab'||(members.some(e=>e.name==='manifest.json')&&members.some(e=>e.name==='dial.bin')&&members.some(e=>/\.zip$/i.test(e.name)))){
+      if(packages.length>=128)throw Error('Collection file limit reached');
+      packages.push({name:label,filename,format:ext==='zab'?'ZAB':'ZIP package',original:bytes.slice()});return;
+    }
+    for(const e of members){
+      if(!/\.(bin|zip|zab)$/i.test(e.name))continue;
+      try{await visit(label+' / '+e.name,await z.read(e),depth+1);}catch(err){warnings.push(e.name+': '+err.message);}
+    }
+  }
+  await visit(name,data,0);
+  if(!packages.length)throw Error('No compiled BIN or ZAB files found'+(warnings.length?': '+warnings[0]:''));
+  return {packages,warnings};
+}
+export function choosePackagePreview(p){
+  const a=p?.assets??[];
+  const preferred=p?.legacy?.preview;
+  if(preferred!==null&&preferred!==undefined){const v=a.find(x=>x.index===preferred);if(v)return {asset:v,complete:true};}
+  if(p?.mapping){const v=a.find(x=>x.index===0&&x.width===306&&x.height===306);if(v)return {asset:v,complete:true};}
+  // This size/order is only a candidate preview, not a validated layout.
+  const candidate=a.find(x=>x.index===1&&x.width===266&&x.height===266);
+  if(candidate)return {asset:candidate,complete:false};
+  const fallback=a.find(x=>x.width===454&&x.height===454);
+  return fallback?{asset:fallback,complete:false}:null;
+}

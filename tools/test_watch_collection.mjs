@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crc32,collectWatchFiles,choosePackagePreview } from './watch_importer.mjs';
+import { makeStudio } from './studio.mjs';
+function zip(entries){
+  const locals=[],central=[];let offset=0;
+  for(const [name,bytes] of entries){const n=Buffer.from(name),a=Buffer.alloc(30+n.length),c=Buffer.alloc(46+n.length),crc=crc32(bytes);a.writeUInt32LE(0x04034b50);a.writeUInt32LE(crc,14);a.writeUInt32LE(bytes.length,18);a.writeUInt32LE(bytes.length,22);a.writeUInt16LE(n.length,26);n.copy(a,30);c.writeUInt32LE(0x02014b50);c.writeUInt32LE(crc,16);c.writeUInt32LE(bytes.length,20);c.writeUInt32LE(bytes.length,24);c.writeUInt16LE(n.length,28);c.writeUInt32LE(offset,42);n.copy(c,46);locals.push(a,bytes);central.push(c);offset+=a.length+bytes.length;}
+  const e=Buffer.alloc(22),cd=Buffer.concat(central);e.writeUInt32LE(0x06054b50);e.writeUInt16LE(entries.length,8);e.writeUInt16LE(entries.length,10);e.writeUInt32LE(cd.length,12);e.writeUInt32LE(offset,16);return Buffer.concat([...locals,cd,e]);
+}
+test('collection preserves multiple binaries byte-for-byte without decoding',async()=>{const a=Buffer.from([1,2,3]),b=Buffer.from([4,5,6]);const r=await collectWatchFiles('collection.zip',zip([['one.bin',a],['folder/two.bin',b],['image.png',Buffer.from([0])]]));assert.equal(r.packages.length,2);assert.deepEqual(Buffer.from(r.packages[0].original),a);assert.deepEqual(Buffer.from(r.packages[1].original),b);});
+test('nested collection keeps complete ZAB and standalone BIN separate',async()=>{const zab=zip([['dial.bin',Buffer.from([1])]]);const raw=zip([['one.zab',zab],['two.bin',Buffer.from([2])]]);const r=await collectWatchFiles('outer.zip',zip([['inner.zip',raw]]));assert.equal(r.packages.length,2);assert.equal(r.packages[0].format,'ZAB');assert.deepEqual(Buffer.from(r.packages[0].original),zab);});
+test('unknown BIN preserved; image-only archive is not a watch face',async()=>{const r=await collectWatchFiles('unknown.bin',Buffer.from([9]));assert.equal(r.packages.length,1);await assert.rejects(collectWatchFiles('assets.zip',zip([['a.png',Buffer.from([1])]])));});
+test('preview does not claim layout from dimensions alone',()=>{const a={index:1,width:266,height:266};assert.equal(choosePackagePreview({assets:[a]}).complete,false);assert.equal(choosePackagePreview({assets:[a],legacy:{preview:1}}).complete,true);});
+test('normal import does not auto-open inspector',async()=>{const html=await makeStudio({format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:{width:454,height:454,url:'data:image/png;base64,AAAA'},layers:[]},'.');assert.match(html,/My watch faces/);assert.match(html,/Download original/);assert.doesNotMatch(html,/showImported\(last\)/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));});
