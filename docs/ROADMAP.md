@@ -4,8 +4,10 @@
 - [x] Phase 02 - Device Proof of Concept (official export installed and displayed on GTR 2)
 - [x] Phase 03A - Binary Inspector (Heritage 01 reference)
 - [x] Phase 03B.1 - UIHH source decompression (byte-identical Heritage 01 reference)
-- [ ] Phase 03B.2 - Header and resource index semantics; differential tests
-- [ ] Phase 04 - Independent Binary Compiler
+- [x] Phase 03B.2a - Heritage five-resource offset table identified
+- [ ] Phase 03B.2b - General header semantics and differential tests
+- [x] Phase 04A - Experimental reference-based QuickLZ encoder and ZAB rebuilder (desktop round-trip)
+- [ ] Phase 04B - Independent layout and asset encoder; compression optimization
 - [ ] Phase 05 - Independent Package Validation
 - [ ] Phase 06 - Desktop Studio and Visual Editor
 - [ ] Phase 07 - Layer Management and Design Engine
