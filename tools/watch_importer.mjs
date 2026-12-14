@@ -67,6 +67,37 @@ export function scanDial(data){
     blocks.push({offset:p,width:w,height:h,start:p+24,end});if(blocks.length>512)throw Error('Too many resources');p=end;
   }return blocks;
 }
+// Observed legacy HMDIAL format: QuickLZ frames without the 40-byte UIHH envelope.
+export function decodeLegacyDial(bytes){
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  let p=0,n=0;
+  while(p+9<=bytes.length){
+    const flag=bytes[p],packed=v.getUint32(p+1,true),size=v.getUint32(p+5,true);
+    if(![78,79].includes(flag)||size!==4096||packed<9||packed>bytes.length-p)break;
+    p+=packed;n++;if(n*4096>64*1024*1024)throw Error('Legacy output limit exceeded');
+  }
+  const tail=bytes.length-p,total=n*4096+tail;
+  if(!n||tail>=4096||total>64*1024*1024)throw Error('Invalid legacy frame stream');
+  // Build an in-memory adapter for the existing decoder, not an installable package.
+  const wrapped=new Uint8Array(bytes.length+40);wrapped.set([85,73,72,72,2,0]);new DataView(wrapped.buffer).setUint32(32,total,true);wrapped.set(bytes,40);
+  const dial=decodeUIHH(wrapped);
+  if(!legacyIndex(dial,scanDial(dial)))throw Error('Legacy HMDIAL resource index not recognized');
+  return dial;
+}
+export function legacyIndex(data,blocks){
+  if(data.length<64||String.fromCharCode(...data.subarray(0,6))!=='HMDIAL'||blocks.length<2||blocks.at(-1).end!==data.length)return null;
+  const start=blocks[0].offset-1-blocks.length*4,end=start+blocks.length*4;
+  if(start<64||data[end]!==255)return null;
+  const v=new DataView(data.buffer,data.byteOffset,data.byteLength);
+  for(const [i,b] of blocks.entries()){
+    if(v.getUint32(start+i*4,true)!==b.offset-end||(i&&blocks[i-1].end!==b.offset))return null;
+  }
+  // This identifies the observed image roles, not the device model or field semantics.
+  const background=blocks[0].width===454&&blocks[0].height===454?0:null;
+  const preview=background===0&&blocks[1].width===266&&blocks[1].height===266?1:null;
+  return {background,preview,resourceCount:blocks.length};
+}
+
 export function heritageMapping(data,blocks){
   // Exact reference layout only; do not infer unknown data bindings.
   const prefix='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff014900000010000000300000000a04085510061a02100c2204080c10490a080802120408011001100212470a1508e30110e30122080a040810107d10033d0000b443121608e30110e30122090a05080d10b20110043d0000b4431a1608e30110e30122090a05080a10c00110053d0000b443030000002bb70500d34b12006b971200cbea1200ffffff';
@@ -97,16 +128,17 @@ export async function inspectWatchPackage(name,data){
       }
       if(pngs.length)packages.push({name:label,kind:'PNG assets',assets:pngs,mapping:null});return;
     }
-    const dial=magic==='UIHH'?decodeUIHH(bytes):bytes;if(dial!==bytes&&(budget-=dial.length)<0)throw Error('Decoded data limit exceeded');
+    const rawLegacy=bytes.length>=9&&[78,79].includes(bytes[0])&&new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(5,true)===4096;
+    const dial=magic==='UIHH'?decodeUIHH(bytes):rawLegacy?decodeLegacyDial(bytes):bytes;if(dial!==bytes&&(budget-=dial.length)<0)throw Error('Decoded data limit exceeded');
     const blocks=scanDial(dial);if(!blocks.length)throw Error('Unknown binary; no supported BGRA resources');
-    const mapping=heritageMapping(dial,blocks),assets=[];
+    const mapping=heritageMapping(dial,blocks),legacy=legacyIndex(dial,blocks),assets=[];
     for(const [index,b] of blocks.entries()){
       if(b.width>454||b.height>454){warnings.push(label+': oversized resource '+index);continue;}
       if(++count>128)throw Error('Asset limit exceeded');
       const rgba=new Uint8ClampedArray(b.end-b.start);for(let i=0;i<rgba.length;i+=4){rgba[i]=dial[b.start+i+2];rgba[i+1]=dial[b.start+i+1];rgba[i+2]=dial[b.start+i];rgba[i+3]=dial[b.start+i+3];}
       assets.push({name:'Resource '+index,index,width:b.width,height:b.height,rgba});
     }
-    if(assets.length)packages.push({name:label,kind:mapping?'Known Heritage layout':'Recovered BGRA resources',assets,mapping});
+    if(assets.length)packages.push({name:label,kind:mapping?'Known Heritage layout':legacy?'HMDIAL indexed resources':'Recovered BGRA resources',assets,mapping,legacy,original:rawLegacy&&legacy?bytes.slice():null});
   }
   await visit(name,data,0);if(!packages.length)throw Error('No supported resources found'+(warnings.length?': '+warnings[0]:''));return {packages,warnings};
 }
