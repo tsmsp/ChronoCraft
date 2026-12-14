@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+dist/
+dist-electron/
+out/
+release/
+coverage/
+.venv/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+!.env.example
