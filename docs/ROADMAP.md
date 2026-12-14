@@ -1,5 +1,23 @@
 # ChronoCraft Roadmap
 
+## Active roadmap — Desktop reset (device first)
+
+The [Desktop Architecture and Delivery Plan](architecture/DESKTOP-PLAN.md) is the controlling implementation plan. The historical checklist below records earlier research; it does not authorize further editor work before device validation.
+
+- [x] Record desktop architecture, scope and acceptance gates
+- [ ] D0 — Freeze editor and record local research/test baseline
+- [ ] D1 — React + TypeScript + Vite + Tauri macOS foundation
+- [ ] D2 — Device protocol feasibility and unchanged-package transfer control (parallel with D1)
+- [ ] D3 — Persistent watch library and faithful previews
+- [ ] D4 — GTR47 → GTR2 conversion validated on physical watch
+- [ ] D5 — Installation integrated in desktop app with verified transfer
+- [ ] D6 — GTR42 scaling, analog/hybrid, complications and batch conversion
+- [ ] D7 — Resume original watch-face creation using validated engine
+
+D2, D4 and D5 are hardware acceptance gates. No new editor features until D4 and D5 pass. Planned dependencies are not installed by this documentation change.
+
+## Historical research and prototype milestones
+
 - [x] Phase 01 - Project Foundation
 - [x] Phase 02 - Device Proof of Concept (official export installed and displayed on GTR 2)
 - [x] Phase 03A - Binary Inspector (Heritage 01 reference)

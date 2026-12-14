@@ -2,42 +2,27 @@
 
 Craft your time.
 
-ChronoCraft is a local-first watch face design studio focused on realistic, customizable and premium smartwatch experiences.
+ChronoCraft is a local-first macOS watch face application targeting Amazfit GTR 2 (454 × 454, non-Zepp OS).
 
-## Project Vision
+## Current priority
 
-Build a professional visual editor inspired by traditional watchmaking and modern design tools.
+Import existing watch faces, preview them, convert supported models to GTR 2 and install them on the physical watch. Original watch face creation is deferred until conversion and installation are validated.
 
-## Initial Device
+## Target desktop stack
 
-- Amazfit GTR 2
-- AMOLED display
-- Resolution: 454 x 454 pixels
-- Non-Zepp OS platform
+React, TypeScript (strict), Vite, Tauri, Tailwind CSS, a local conversion engine (Python initially, reusing existing MJS/Python research), Pillow where needed, SQLite and native macOS filesystem/Bluetooth integration. This replaces the earlier Electron proposal. The stack is planned, not yet installed.
 
-## Planned Features
+## Current status
 
-- Visual watch face editor and layer management
-- Realistic dial designer and custom watch hands
-- Materials and textures
-- Dynamic complications and real-time preview
-- Device-specific export
-- Reusable template library
+The repository currently contains engineering-research tools and an offline HTML Studio prototype. The official Heritage ZAB was displayed on the GTR 2 through the official QR workflow. Independent conversion and direct ChronoCraft installation remain unvalidated. There is no React desktop build or Bluetooth installer yet.
 
-## Planned Technology
+## Architecture and roadmap
 
-Electron, React, TypeScript, Vite, Fabric.js, Zustand and Sharp. Dependencies will be evaluated after the device proof of concept.
+- [Desktop architecture and delivery plan](docs/architecture/DESKTOP-PLAN.md) — active implementation direction and hardware acceptance gates.
+- [Roadmap](docs/ROADMAP.md) — active milestones and historical prototype progress.
+- [Engineering guidelines](AGENTS.md)
+- [Asset guidelines](docs/ASSETS.md)
 
-## Development Principles
+## Development principles
 
-- Local-first architecture
-- Modular device adapters
-- No mandatory cloud services
-- No GitHub Actions during the MVP
-- Device compatibility before feature expansion
-
-## Status
-
-Phase 01: Project Foundation and Device Validation. The GTR 2 is listed in the official Zepp editor. Independent compilation and physical device installation remain unvalidated.
-
-See [Roadmap](docs/ROADMAP.md), [Asset Guidelines](docs/ASSETS.md) and [Engineering Guidelines](AGENTS.md).
+Local-first, modular device adapters, immutable originals, no mandatory cloud services, no GitHub Actions during the MVP, local testing and hardware validation before claiming compatibility. Preserve existing tools and tests during the desktop migration.
