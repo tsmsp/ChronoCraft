@@ -14,6 +14,8 @@
 - [x] Phase 04B.3a - Experimental three-pointer layout serializer (original dial byte-exact; variable geometry tested with synthetic bitmaps)
 - [ ] Phase 04B.3b - Validate full variable-layout ZAB build on Mac
 - [x] Phase 04B.3c.1 - Read-only complication differential probe (Heritage reference and synthetic tests)
+- [x] Phase 04B.3c.1a - Differential probe test confirmed on Mac by user
+- [x] Phase 04B.3c.1b - Local complication model and HTML preview generator (five Node tests; real asset visual QA pending)
 - [ ] Phase 04B.3c.2 - Map battery and steps fields from controlled official samples
 - [ ] Phase 04B.3c.3 - Compile additional pointers and sensor complications; independent identity
 - [ ] Phase 05 - Independent Package Validation

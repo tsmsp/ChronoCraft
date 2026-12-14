@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { angleFor, buildLayers } from './complication_model.mjs';
+import { makePreview } from './preview_complications.mjs';
+const state={hour:10,minute:10,second:30,battery:75,stepsGoalPercent:50};
+const design={canvas:{width:454,height:454},background:'bg.png',hands:[{kind:'second',path:'hand.png',target:{x:227,y:227},pivot:{x:7,y:31},width:14,height:42}],subdialHand:{path:'hand.png',pivot:{x:7,y:31}},subdials:[{kind:'seconds',center:{x:145,y:226}},{kind:'battery',center:{x:309,y:226}},{kind:'steps',center:{x:227,y:309}}]};
+test('angles and fractional hour/minute',()=>{assert.equal(angleFor('hour',state),305.25);assert.equal(angleFor('minute',state),63);assert.equal(angleFor('second',state),180);assert.equal(angleFor('battery',state),270);assert.equal(angleFor('stepsGoalPercent',state),180);});
+test('reject out of range',()=>{assert.throws(()=>angleFor('battery',{...state,battery:101}));assert.throws(()=>angleFor('unknown',state));});
+test('same source, independent layers',()=>{const l=buildLayers(design);assert.equal(l.filter(v=>v.source==='second').length,2);assert.notDeepEqual(l[0].center,l[1].center);});
+test('endpoints on full circle',()=>{assert.equal(angleFor('battery',{...state,battery:0}),0);assert.equal(angleFor('battery',{...state,battery:100}),360);});
+test('preview embeds images and controls',async()=>{const dir=await mkdtemp(join(tmpdir(),'chrono-'));try{for(const [name,w,h] of [['bg.png',454,454],['hand.png',14,42]]){const b=Buffer.alloc(33);Buffer.from('89504e470d0a1a0a','hex').copy(b);b.write('IHDR',12);b.writeUInt32BE(w,16);b.writeUInt32BE(h,20);await writeFile(join(dir,name),b);}const html=await makePreview(design,dir);assert.match(html,/Complication Lab/);assert.match(html,/sub-seconds/);assert.match(html,/data:image\/png;base64,/);assert.match(html,/No device export/);const script=html.match(/<script>([\s\S]*)<\/script>/)[1];assert.doesNotThrow(()=>new Function(script));}finally{await rm(dir,{recursive:true,force:true});}});
