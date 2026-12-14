@@ -68,3 +68,5 @@ Each phase requires validation before progression. Physical display of the offic
 - [ ] Resume graphical editor features only after installation gate passes
 
 - [x] Device-first Studio v0.11: shared conversion engine, reference selection, control download, per-card experimental conversion and preview (implementation; browser and watch QA pending)
+
+- D2.3: owner confirmed GTR 2e existing-key authentication on hardware. D2.4: v0.5 implements exact original Heritage positive-control transfer; native compilation, transfer acknowledgement and visual verification pending. Converted BINs remain blocked.

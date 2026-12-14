@@ -15,8 +15,8 @@ test('desktop shell and build paths are consistent', async () => {
 test('no broad native permissions or fake transport', async () => {
   const cap = await config('src-tauri/capabilities/default.json');
   assert.deepEqual(cap.permissions, ['core:default']);
-  assert.match(await read('src-tauri/src/main.rs'), /transport not implemented/);
-  assert.match(await read('src/features/device/DevicePanel.tsx'), /Watch-face transfer is not implemented/);
+  assert.match(await read('src-tauri/src/main.rs'), /original GTR 2e control transfer \(experimental\)/);
+  assert.match(await read('src/features/device/DevicePanel.tsx'), /Converted files remain blocked/);
 });
 test('React library reuses original package intake', async () => {
   const service = await read('src/services/watch-import.ts');
