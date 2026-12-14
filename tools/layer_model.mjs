@@ -1,3 +1,4 @@
+import { normalizeDigital } from './digital_engine.mjs';
 // Studio project v2: self-contained preview document, not a firmware manifest.
 export function validateProject(p) {
   const point=(v,w,h)=>Number.isInteger(v?.x)&&Number.isInteger(v?.y)&&v.x>=0&&v.y>=0&&v.x<w&&v.y<h;
@@ -6,6 +7,7 @@ export function validateProject(p) {
   const ids=new Set();
   for(const l of p.layers){
     if(typeof l.id!=='string'||!l.id||l.id.length>100||ids.has(l.id)||typeof l.name!=='string'||!l.name.trim()||l.name.length>100||!['hour','minute','second','battery','stepsGoalPercent','static'].includes(l.source)||typeof l.visible!=='boolean'||!asset(l)||!point(l.center,454,454)||!point(l.pivot,l.width,l.height))throw new Error('Invalid layer');
+    if(l.digital!==undefined){const d=normalizeDigital(l.digital);if(l.source!=='static'||d.width!==l.width||d.height!==l.height)throw new Error('Invalid digital layer');}
     ids.add(l.id);
   }
   if(p.layers.reduce((n,l)=>n+l.url.length,p.background.url.length)>32000000)throw new Error('Project exceeds image data limit');
