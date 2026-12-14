@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { applyGeometry } from './studio_model.mjs';
+import { buildLayers } from './complication_model.mjs';
+import { makeStudio } from './studio.mjs';
+const design={canvas:{width:454,height:454},background:'bg.png',hands:[{kind:'second',path:'hand.png',width:14,height:42,target:{x:227,y:227},pivot:{x:7,y:31}}],subdialHand:{path:'hand.png',pivot:{x:7,y:31}},subdials:[{kind:'seconds',center:{x:145,y:226}},{kind:'battery',center:{x:309,y:226}}]};
+const dims={width:14,height:42},geometry={center:{x:180,y:200},pivot:{x:6,y:25}};
+test('main geometry is immutable',()=>{const next=applyGeometry(design,'main-second',geometry,dims);assert.deepEqual(next.hands[0].target,geometry.center);assert.deepEqual(next.hands[0].pivot,geometry.pivot);assert.equal(design.hands[0].target.x,227);});
+test('subdial pivot is independent and reloadable',()=>{const next=applyGeometry(design,'sub-seconds',geometry,dims);const layers=buildLayers(JSON.parse(JSON.stringify(next)));assert.deepEqual(layers[1].pivot,geometry.pivot);assert.deepEqual(layers[2].pivot,{x:7,y:31});assert.deepEqual(layers[1].center,geometry.center);});
+test('invalid geometry rejected',()=>{assert.throws(()=>applyGeometry(design,'main-second',{...geometry,center:{x:454,y:2}},dims));assert.throws(()=>applyGeometry(design,'sub-seconds',{...geometry,pivot:{x:14,y:1}},dims));assert.throws(()=>applyGeometry(design,'unknown',geometry,dims));});
+test('offline studio generation and client syntax',async()=>{const dir=await mkdtemp(join(tmpdir(),'chrono-studio-'));try{for(const [name,w,h] of [['bg.png',454,454],['hand.png',14,42]]){const b=Buffer.alloc(33);Buffer.from('89504e470d0a1a0a','hex').copy(b);b.write('IHDR',12);b.writeUInt32BE(w,16);b.writeUInt32BE(h,20);await writeFile(join(dir,name),b);}const html=await makeStudio(design,dir);assert.match(html,/ChronoCraft Studio/);assert.match(html,/Export JSON/);assert.match(html,/sub-seconds/);assert.match(html,/data:image\/png;base64,/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));}finally{await rm(dir,{recursive:true,force:true});}});

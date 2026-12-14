@@ -3,7 +3,7 @@ import { resolve, relative, isAbsolute, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { angleFor, buildLayers } from './complication_model.mjs';
 
-async function image(root, path) {
+export async function image(root, path) {
   const file = resolve(root,path), rel = relative(root,file);
   if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error('Asset outside project');
   const b = await readFile(file);

@@ -15,7 +15,7 @@ export function buildLayers(design) {
   const sources = {seconds:'second', battery:'battery', steps:'stepsGoalPercent'};
   for (const sub of design.subdials ?? []) {
     if (!Object.hasOwn(sources, sub.kind)) throw new Error(`Unsupported preview source: ${sub.kind}`);
-    layers.push({id:`sub-${sub.kind}`,source:sources[sub.kind],path:design.subdialHand.path,center:sub.center,pivot:design.subdialHand.pivot});
+    layers.push({id:`sub-${sub.kind}`,source:sources[sub.kind],path:sub.handPath??design.subdialHand.path,center:sub.center,pivot:sub.pivot??design.subdialHand.pivot});
   }
   if (new Set(layers.map(l=>l.id)).size !== layers.length) throw new Error('Duplicate layer id');
   return layers;
