@@ -16,3 +16,9 @@ __pycache__/
 # Local device packages and inspection output
 *.zab
 *-inspection/
+
+# Native desktop build output and generated icons
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+*.bin

@@ -1,0 +1,24 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[derive(serde::Serialize)]
+struct RuntimeInfo {
+    version: &'static str,
+    platform: &'static str,
+    transport: &'static str,
+}
+
+#[tauri::command]
+fn runtime_info() -> RuntimeInfo {
+    RuntimeInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        platform: if cfg!(target_os = "macos") { "macOS · Tauri native" } else { std::env::consts::OS },
+        transport: "Native runtime available; GTR 2 transport not implemented",
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![runtime_info])
+        .run(tauri::generate_context!())
+        .expect("ChronoCraft desktop runtime failed");
+}

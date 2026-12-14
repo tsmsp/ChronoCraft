@@ -6,15 +6,15 @@ The [Desktop Architecture and Delivery Plan](architecture/DESKTOP-PLAN.md) is th
 
 - [x] Record desktop architecture, scope and acceptance gates
 - [ ] D0 — Freeze editor and record local research/test baseline
-- [ ] D1 — React + TypeScript + Vite + Tauri macOS foundation
-- [ ] D2 — Device protocol feasibility and unchanged-package transfer control (parallel with D1)
+- [ ] D1 — React + TypeScript + Vite + Tauri macOS foundation (source/config added; local install, build and launch pending)
+- [ ] D2 — Device protocol feasibility and unchanged-package transfer control (initial research documented; no transport yet)
 - [ ] D3 — Persistent watch library and faithful previews
 - [ ] D4 — GTR47 → GTR2 conversion validated on physical watch
 - [ ] D5 — Installation integrated in desktop app with verified transfer
 - [ ] D6 — GTR42 scaling, analog/hybrid, complications and batch conversion
 - [ ] D7 — Resume original watch-face creation using validated engine
 
-D2, D4 and D5 are hardware acceptance gates. No new editor features until D4 and D5 pass. Planned dependencies are not installed by this documentation change.
+D2, D4 and D5 are hardware acceptance gates. No new editor features until D4 and D5 pass. Desktop source and configuration are present; dependency lockfiles and macOS build validation are pending. See [D1 setup](architecture/DESKTOP-FOUNDATION.md).
 
 ## Historical research and prototype milestones
 

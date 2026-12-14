@@ -10,11 +10,15 @@ Import existing watch faces, preview them, convert supported models to GTR 2 and
 
 ## Target desktop stack
 
-React, TypeScript (strict), Vite, Tauri, Tailwind CSS, a local conversion engine (Python initially, reusing existing MJS/Python research), Pillow where needed, SQLite and native macOS filesystem/Bluetooth integration. This replaces the earlier Electron proposal. The stack is planned, not yet installed.
+React, TypeScript (strict), Vite, Tauri, Tailwind CSS, a local conversion engine (Python initially, reusing existing MJS/Python research), Pillow where needed, SQLite and native macOS filesystem/Bluetooth integration. This replaces the earlier Electron proposal. React, TypeScript, Vite, Tailwind and Tauri configuration are now present; dependency installation and native build validation are pending. Python, Pillow, SQLite and Bluetooth integration are later phases.
 
 ## Current status
 
-The repository currently contains engineering-research tools and an offline HTML Studio prototype. The official Heritage ZAB was displayed on the GTR 2 through the official QR workflow. Independent conversion and direct ChronoCraft installation remain unvalidated. There is no React desktop build or Bluetooth installer yet.
+The repository currently contains engineering-research tools and an offline HTML Studio prototype. The official Heritage ZAB was displayed on the GTR 2 through the official QR workflow. Independent conversion and direct ChronoCraft installation remain unvalidated. The new D1 desktop foundation is in src/ and src-tauri/. No verified macOS build or Bluetooth installer yet.
+
+## Launch the desktop foundation
+
+See [Desktop foundation setup](docs/architecture/DESKTOP-FOUNDATION.md). On a Mac with Node and Rust prerequisites, run `npm install` and `npm run desktop:dev`. The old generated HTML remains a research prototype.
 
 ## Architecture and roadmap
 

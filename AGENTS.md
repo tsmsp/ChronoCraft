@@ -2,7 +2,7 @@
 
 ## Architecture
 - Active architectural plan: [docs/architecture/DESKTOP-PLAN.md](docs/architecture/DESKTOP-PLAN.md). This supersedes earlier Electron and HTML-first directions.
-- Target desktop stack: React, strict TypeScript, Vite, Tauri, Tailwind CSS; local conversion engine (Python initially with proven MJS/Python reuse), SQLite and native macOS device integration. These are planned, not implemented.
+- Target desktop stack: React, strict TypeScript, Vite, Tauri, Tailwind CSS; local conversion engine (Python initially with proven MJS/Python reuse), SQLite and native macOS device integration. Desktop React/TypeScript/Vite/Tailwind/Tauri source is present; installation, build and device validation are pending. Other target layers are planned.
 - Keep the existing research tools and tests; do not perform a blanket rewrite.
 - Follow a local-first architecture.
 - Keep device-specific logic isolated.
