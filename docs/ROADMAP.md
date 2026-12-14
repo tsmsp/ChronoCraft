@@ -9,7 +9,8 @@
 - [x] Phase 04A - Experimental reference-based QuickLZ encoder and ZAB rebuilder (desktop round-trip)
 - [x] Phase 04B.1 - Reference-based fixed-slot asset encoder (synthetic asset desktop round-trip)
 - [x] Phase 04B.2a - Panda fixed-slot PNG build validated by user (desktop)
-- [ ] Phase 04B.2b - Compression optimization and remaining header fields
+- [x] Phase 04B.2b - QuickLZ compression optimization (desktop reference round-trip)
+- [ ] Phase 04B.2c - Remaining header fields and device compatibility
 - [x] Phase 04B.3a - Experimental three-pointer layout serializer (original dial byte-exact; variable geometry tested with synthetic bitmaps)
 - [ ] Phase 04B.3b - Validate full variable-layout ZAB build on Mac
 - [ ] Phase 04B.3c - Independent identity, additional pointers and sensor complications
