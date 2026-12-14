@@ -16,10 +16,11 @@ export function editLayers(project,action){
   const next=structuredClone(project), layers=next.layers;
   const index=layers.findIndex(l=>l.id===action.id), l=layers[index];
   if(action.type==='add'){
-    layers.push(structuredClone(action.layer));
+    if(action.atBottom)layers.unshift(structuredClone(action.layer));else layers.push(structuredClone(action.layer));
   }else{
     if(!l)throw new Error('Unknown layer');
     switch(action.type){
+      case 'replace': if(action.layer.id!==l.id)throw new Error('Layer ID cannot change');layers[index]=structuredClone(action.layer);break;
       case 'duplicate': layers.splice(index+1,0,{...structuredClone(l),id:action.newId,name:(l.name.slice(0,95)+' copy')});break;
       case 'delete': layers.splice(index,1);break;
       case 'visibility': l.visible=!l.visible;break;

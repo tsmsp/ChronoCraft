@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeRecipe, recipeGeometry, drawRecipe } from './design_engine.mjs';
+import { editLayers } from './layer_model.mjs';
+import { makeStudio } from './studio.mjs';
+const r={kind:'dial',finish:'sunburst',base:'#243F39',accent:'#d9bb7a',size:100,length:125,width:16,ticks:60,shape:'baton',numbers:true};
+test('normalize and reject invalid recipes',()=>{assert.equal(normalizeRecipe(r).base,'#243f39');for(const patch of [{size:455},{base:'red'},{shape:'other'},{length:0},{finish:'x'}])assert.throws(()=>normalizeRecipe({...r,...patch}));});
+test('geometry and pivots',()=>{assert.deepEqual(recipeGeometry(r),{width:454,height:454,pivot:{x:227,y:227}});assert.deepEqual(recipeGeometry({...r,kind:'hand'}),{width:24,height:153,pivot:{x:12,y:129}});assert.equal(recipeGeometry({...r,kind:'subdial'}).width,100);});
+test('all renderer branches run on Canvas API stub',()=>{const gradient={addColorStop(){}};let calls=0;const ctx=new Proxy({}, {get:(o,k)=>k==='createLinearGradient'?()=>gradient:()=>{calls++;}});const canvas={getContext:()=>ctx};for(const kind of ['dial','hand','scale','subdial'])for(const finish of ['solid','brushed','sunburst','polished']){const g=drawRecipe(canvas,{...r,kind,finish});assert.equal(canvas.width,g.width);assert.equal(canvas.height,g.height);}assert.ok(calls>100);});
+const img={width:454,height:454,url:'data:image/png;base64,AAAA'};
+const layer={...img,id:'a',name:'Dial',source:'static',visible:true,center:{x:227,y:227},pivot:{x:227,y:227},recipe:r};
+const p={format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:img,layers:[layer]};
+test('insert at bottom, replace, persist recipe',()=>{const q=editLayers(p,{type:'add',atBottom:true,layer:{...layer,id:'b'}});assert.equal(q.layers[0].id,'b');const z=editLayers(q,{type:'replace',id:'b',layer:{...q.layers[0],recipe:{...r,finish:'solid'}}});assert.equal(JSON.parse(JSON.stringify(z)).layers[0].recipe.finish,'solid');assert.equal(q.layers[0].recipe.finish,'sunburst');assert.throws(()=>editLayers(q,{type:'replace',id:'b',layer}));});
+test('Studio embeds designer and valid script',async()=>{const html=await makeStudio(p,'.');assert.match(html,/Design Engine/);assert.match(html,/Edit design/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));});
