@@ -7,7 +7,9 @@
 - [x] Phase 03B.2a - Heritage five-resource offset table identified
 - [ ] Phase 03B.2b - General header semantics and differential tests
 - [x] Phase 04A - Experimental reference-based QuickLZ encoder and ZAB rebuilder (desktop round-trip)
-- [ ] Phase 04B - Independent layout and asset encoder; compression optimization
+- [x] Phase 04B.1 - Reference-based fixed-slot asset encoder (synthetic asset desktop round-trip)
+- [ ] Phase 04B.2 - Validate Panda PNGs, optimize compression and resolve header fields
+- [ ] Phase 04B.3 - Independent layout compiler, identity and additional pointers
 - [ ] Phase 05 - Independent Package Validation
 - [ ] Phase 06 - Desktop Studio and Visual Editor
 - [ ] Phase 07 - Layer Management and Design Engine
