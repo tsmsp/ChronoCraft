@@ -1,0 +1,73 @@
+{
+  "name": "ChronoCraft Heritage 01",
+  "variant": "Emerald Gold",
+  "device": "Amazfit GTR 2",
+  "canvas": {
+    "width": 454,
+    "height": 454,
+    "center": {
+      "x": 227,
+      "y": 227
+    }
+  },
+  "background": {
+    "path": "assets/backgrounds/heritage-dial-emerald-v01.png",
+    "x": 0,
+    "y": 0
+  },
+  "hands": [
+    {
+      "kind": "hour",
+      "path": "assets/hands/heritage-hand-hour-gold-v01.png",
+      "width": 32,
+      "height": 151,
+      "pivot": {
+        "x": 16,
+        "y": 125
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      },
+      "orientation": "12 o'clock",
+      "x": 211,
+      "y": 102
+    },
+    {
+      "kind": "minute",
+      "path": "assets/hands/heritage-hand-minute-gold-v01.png",
+      "width": 26,
+      "height": 205,
+      "pivot": {
+        "x": 13,
+        "y": 178
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      },
+      "orientation": "12 o'clock",
+      "x": 214,
+      "y": 49
+    },
+    {
+      "kind": "second",
+      "path": "assets/hands/heritage-hand-second-gold-v01.png",
+      "width": 20,
+      "height": 224,
+      "pivot": {
+        "x": 10,
+        "y": 192
+      },
+      "target": {
+        "x": 227,
+        "y": 227
+      },
+      "orientation": "12 o'clock",
+      "x": 217,
+      "y": 35
+    }
+  ],
+  "preview": "assets/previews/heritage-emerald-gold-v01.png",
+  "status": "Prototype: Zepp import, rotation and device installation not yet validated"
+}
