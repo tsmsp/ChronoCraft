@@ -1,6 +1,9 @@
-import { collectWatchFiles, inspectWatchPackage, choosePackagePreview, assessWatchPackage } from '../../tools/watch_importer.mjs';
+import { collectWatchFiles, assessWatchPackage } from '../../tools/watch_importer.mjs';
 import type { RecoveredAsset } from '../../tools/watch_importer.mjs';
 import type { ImportResult, WatchFace } from '../domain/watch-face';
+
+import { inspectTemplateFile } from './template-inspection';
+import type { TemplateReport } from '../../tools/template_compatibility.mjs';
 
 const MAX_FILE = 64 * 1024 * 1024;
 const MAX_LIBRARY = 128 * 1024 * 1024;
@@ -44,21 +47,22 @@ export async function importWatchFaces(files: File[], previous: WatchFace[]): Pr
         let previewKind: WatchFace['previewKind'] = 'unavailable';
         let compatibility = assessWatchPackage(null);
         let diagnostic: string | null = null;
+        let template: TemplateReport = {kind:'unknown',model:'Unknown model',resolution:null,detail:'Inspection unavailable.',hardwareVerified:false};
         try {
-          const recovered = await inspectWatchPackage(pkg.filename, pkg.original);
-          if (recovered.packages.length !== 1) throw new Error('Multiple resource groups; no single preview');
-          const rec = recovered.packages[0];
-          compatibility = assessWatchPackage(rec);
-          const chosen = choosePackagePreview(rec);
-          if (!chosen) throw new Error('No recognized preview or background');
-          previewUrl = await previewAsset(chosen.asset);
-          previewKind = chosen.complete ? 'embedded' : 'partial';
+          const inspection = await inspectTemplateFile(pkg.filename, pkg.original);
+          template = inspection.report;
+          compatibility = inspection.compatibility;
+          diagnostic = inspection.diagnostic;
+          if (inspection.chosen) {
+            previewUrl = await previewAsset(inspection.chosen.asset);
+            previewKind = inspection.chosen.complete ? 'embedded' : 'partial';
+          }
         } catch (error) { diagnostic = error instanceof Error ? error.message : String(error); }
         if (budget + pkg.original.length + (previewUrl?.length ?? 0) > MAX_LIBRARY) {
           previewUrl = null; previewKind = 'unavailable'; diagnostic = 'Preview exceeds session budget';
         }
         budget += pkg.original.length + (previewUrl?.length ?? 0);
-        items.push({ ...pkg, id: String(items.length + 1), previewUrl, previewKind, compatibility, diagnostic });
+        items.push({ ...pkg, id: String(items.length + 1), previewUrl, previewKind, compatibility, template, diagnostic });
       }
     } catch (error) { warnings.push(file.name + ': ' + (error instanceof Error ? error.message : String(error))); }
   }

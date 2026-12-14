@@ -22,7 +22,7 @@ test('React library reuses original package intake', async () => {
   const service = await read('src/services/watch-import.ts');
   assert.match(service, /collectWatchFiles\(file.name/);
   assert.match(service, /sameBytes\(p.original, pkg.original\)/);
-  assert.match(service, /inspectWatchPackage\(pkg.filename/);
+  assert.match(service, /inspectTemplateFile\(pkg.filename/);
 });
 
 test('native discovery and export are scoped and explicit', async () => {

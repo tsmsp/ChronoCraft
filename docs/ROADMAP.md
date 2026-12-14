@@ -70,3 +70,5 @@ Each phase requires validation before progression. Physical display of the offic
 - [x] Device-first Studio v0.11: shared conversion engine, reference selection, control download, per-card experimental conversion and preview (implementation; browser and watch QA pending)
 
 - D2.3: owner confirmed GTR 2e existing-key authentication on hardware. D2.4: v0.5 implements exact original Heritage positive-control transfer; native compilation, transfer acknowledgement and visual verification pending. Converted BINs remain blocked.
+
+- D3 library compatibility slice (v0.6 UI): native UIHH v2 / ZAB candidates, indexed legacy 47 and 42 mm, category filters, original source export, worker-based analysis. No expanded install permission until D2.4 finalization and physical display are confirmed. D4 conversion remains experimental.
