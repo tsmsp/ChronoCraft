@@ -86,16 +86,19 @@ export function decodeLegacyDial(bytes){
 }
 export function legacyIndex(data,blocks){
   if(data.length<64||String.fromCharCode(...data.subarray(0,6))!=='HMDIAL'||blocks.length<2||blocks.at(-1).end!==data.length)return null;
-  const start=blocks[0].offset-1-blocks.length*4,end=start+blocks.length*4;
-  if(start<64||data[end]!==255)return null;
   const v=new DataView(data.buffer,data.byteOffset,data.byteLength);
-  for(const [i,b] of blocks.entries()){
-    if(v.getUint32(start+i*4,true)!==b.offset-end||(i&&blocks[i-1].end!==b.offset))return null;
+  // The index is followed by 1–3 FF alignment bytes in observed files.
+  // Validate every offset and the full contiguous resource extent.
+  let alignment=null;
+  for(let pad=0;pad<=3;pad++){
+    const end=blocks[0].offset-pad,start=end-blocks.length*4;
+    if(start<64||!data.subarray(end,blocks[0].offset).every(b=>b===255))continue;
+    if(blocks.every((b,i)=>v.getUint32(start+i*4,true)===b.offset-end&&(!i||blocks[i-1].end===b.offset))){alignment=pad;break;}
   }
-  // This identifies the observed image roles, not the device model or field semantics.
-  const background=blocks[0].width===454&&blocks[0].height===454?0:null;
-  const preview=background===0&&blocks[1].width===266&&blocks[1].height===266?1:null;
-  return {background,preview,resourceCount:blocks.length};
+  if(alignment===null)return null;
+  const first=blocks[0],background=first.width===first.height&&[390,454].includes(first.width)?0:null;
+  const second=blocks[1],preview=background===0&&second.width===second.height&&[266,306].includes(second.width)?1:null;
+  return {background,preview,resourceCount:blocks.length,alignment,resolution:background===0?first.width:null};
 }
 
 export function heritageMapping(data,blocks){
@@ -180,6 +183,15 @@ export function choosePackagePreview(p){
   // This size/order is only a candidate preview, not a validated layout.
   const candidate=a.find(x=>x.index===1&&x.width===266&&x.height===266);
   if(candidate)return {asset:candidate,complete:false};
-  const fallback=a.find(x=>x.width===454&&x.height===454);
+  const fallback=a.find(x=>x.index===p?.legacy?.background&&x.width===x.height&&[390,454].includes(x.width))??a.find(x=>x.width===x.height&&[390,454].includes(x.width));
   return fallback?{asset:fallback,complete:false}:null;
+}
+
+export function assessWatchPackage(p){
+  const a=p?.assets??[];
+  const size=p?.mapping?454:p?.legacy?.resolution??null;
+  const candidate=a.find(x=>x.width===x.height&&[390,454].includes(x.width));
+  if(size!==null&&size!==454)return {resolution:size,status:'mismatch',label:'Not GTR 2 size — '+size+' × '+size};
+  if(size===454)return {resolution:size,status:'unverified',label:'454 × 454 — device compatibility unverified'};
+  return {resolution:null,status:'unknown',label:candidate?'Possible '+candidate.width+' × '+candidate.height+' — unverified':'Unknown format / target device'};
 }

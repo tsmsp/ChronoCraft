@@ -34,7 +34,8 @@
 - [x] Phase 12A - Watch face package import and session asset library (implementation; QA pending)
 - [x] Phase 12B.1 - Legacy headerless QuickLZ / HMDIAL indexed resource import and original BIN download (real sample decoded in Python; browser QA pending)
 - [x] Phase 12B.2a - Separate original watch face library from optional asset inspector; preserve collection BIN/ZAB members (implementation; QA pending)
-- [ ] Phase 12B.2b - Persistent library and verified device transfer
+- [x] Phase 12B.2b.1 - Validate HMDIAL variable alignment and report target resolution (two private samples decoded independently; browser QA pending)
+- [ ] Phase 12B.2b.2 - Verify native GTR 2 package transfer; independent installer and persistent library
 - [ ] Phase 13 - Desktop Distribution
 
 Each phase requires validation before progression. Physical display of the official export is confirmed; independent export, duplicate pointers, motion and persistence are not established by the photograph alone.

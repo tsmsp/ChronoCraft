@@ -1,0 +1,5 @@
+# Import diagnosis — v0.10
+
+Two private HMDIAL references were decoded independently: 454x454 with 121 resources and one FF alignment byte; Ocean Yellow Madness 390x390 with 90 resources and three FF alignment bytes. The two uploaded Ocean files were identical. Validate the complete offset table, accept 0–3 FF padding bytes, and distinguish an embedded preview from a recovered background. Ocean has a 390x390 background and a 1x1 second image, not a full embedded preview. The library now shows the detected size, a mismatch warning against GTR 2's 454x454 canvas, and actual decoder errors. No automatic conversion or device compatibility certification. GTR 47mm also has 454x454, so size alone is insufficient. For hardware validation use an original package explicitly made for GTR 2, and test it with a working transfer method before designing a local installer. The known official Heritage QR installation is the positive control. Do not attempt to install files with a known size mismatch. Do not commit the sample binaries.
+
+Run Node tests with CHRONO_OCEAN_BIN pointing to the private sample. Optional CHRONO_LEGACY_BIN verifies the previous reference.
