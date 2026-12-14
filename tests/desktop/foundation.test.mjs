@@ -92,3 +92,16 @@ test('native watch transfer is restricted to the positive control', async () => 
  assert.match(transfer, /command\(p,&control,&mut stream,&\[0xd6\]\)/);
  assert.match(panel, /Install on Watch/);
 });
+
+test('file preparation is isolated from BLE and reports readiness', async () => {
+ const panel = await read('src/features/device/DevicePanel.tsx');
+ const worker = await read('src/features/device/prepare-control.worker.mjs');
+ const loader = await read('src/features/device/prepare-control.ts');
+ assert.doesNotMatch(panel, /readReferencePackage/);
+ assert.match(panel, /await pollTask.current; await action/);
+ assert.match(panel, /fileLock.current = false; setPreparing\(false\)/);
+ assert.match(panel, /File ready — SHA-256 verified/);
+ assert.match(worker, /crypto.subtle.digest/);
+ assert.match(loader, /worker.terminate/);
+ assert.match(loader, /30000/);
+});

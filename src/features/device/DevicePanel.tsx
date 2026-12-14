@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch, authenticateWatch, installOriginalControl } from '../../services/native-runtime';
 import type { ScanResult, ConnectionReport, TransferProgress } from '../../services/native-runtime';
 
-import { readReferencePackage } from '../../../tools/conversion_engine.mjs';
+import { prepareControlFile } from './prepare-control';
 
 export function DevicePanel({ transport, onConnection }: { transport: string; onConnection: (report: ConnectionReport | null) => void }) {
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -14,6 +14,10 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   const lock = useRef(false);
   const keyInput = useRef<HTMLInputElement>(null);
   const controlInput = useRef<HTMLInputElement>(null);
+  const fileLock = useRef(false);
+  const pollTask = useRef<Promise<void> | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [fileError, setFileError] = useState('');
   const [control, setControl] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [progress, setProgress] = useState<TransferProgress | null>(null);
@@ -30,13 +34,16 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       if (!alive) return;
-      if (!lock.current) {
-        lock.current = true;
-        try {
-          const value = await watchConnectionStatus();
-          if (alive) { setReport(value); onConnection(value); setSession(value !== null); setStatusWarning(''); }
-        } catch { if (alive) setStatusWarning('Connection status unavailable; retrying.'); }
-        finally { lock.current = false; }
+      if (!lock.current && !pollTask.current) {
+        const task = (async () => {
+          try {
+            const value = await watchConnectionStatus();
+            if (alive) { setReport(value); onConnection(value); setSession(value !== null); setStatusWarning(''); }
+          } catch { if (alive) setStatusWarning('Connection status unavailable; retrying.'); }
+        })();
+        pollTask.current = task;
+        try { await task; }
+        finally { if (pollTask.current === task) pollTask.current = null; }
       }
       if (alive) timer = setTimeout(() => void poll(), 5000);
     }
@@ -46,7 +53,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   async function operation(label: string, action: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true; setBusy(label); setError(''); setCancelRequested(false); setStatusWarning('');
-    try { await action(); }
+    try { await pollTask.current; await action(); }
     catch (e) { setError(String(e)); }
     finally { lock.current = false; setBusy(''); setCancelRequested(false); }
   }
@@ -86,18 +93,18 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     }
     return operation('Authenticating Huami…', async () => { publish(await authenticateWatch(key)); });
   }
-  function loadControl(file: File | undefined) {
-    if (!file) return;
-    return operation('Validating original ZAB…', async () => {
-      setControl(null); setConfirmed(false); setProgress(null); setInstalled(false);
-      if (file.size > 64 * 1024 * 1024) throw new Error('Reference exceeds 64 MiB.');
-      const reference = await readReferencePackage(new Uint8Array(await file.arrayBuffer()));
-      if (reference.source.length !== 348887) throw new Error('Use the original Heritage ZAB.');
-      setControl({ name: file.name, bytes: reference.source });
-    });
+  async function loadControl(file: File | undefined) {
+    if (!file || fileLock.current) return;
+    fileLock.current = true; setPreparing(true); setFileError('');
+    setControl(null); setConfirmed(false); setProgress(null); setInstalled(false);
+    try {
+      const bytes = await prepareControlFile(file);
+      setControl({ name: file.name, bytes });
+    } catch (e) { setFileError(String(e)); }
+    finally { fileLock.current = false; setPreparing(false); }
   }
   function install() {
-    if (!control || !confirmed || report?.link_state !== 'connected' || report.auth_state !== 'authenticated' || report.transfer_attempted) return;
+    if (fileLock.current || !control || !confirmed || statusWarning || report?.link_state !== 'connected' || report.auth_state !== 'authenticated' || report.transfer_attempted) return;
     return operation('Installing original watch face…', async () => {
       setProgress(null); setInstalled(false); setConfirmed(false);
       try {
@@ -147,16 +154,6 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
         <div className="conversion-actions"><input id="huami-key" ref={keyInput} type="password" autoComplete="off" spellCheck={false} maxLength={34} disabled={!!busy} placeholder="Enter auth key" /><button className="primary" disabled={!!busy} onClick={() => void authenticate()}>Authenticate</button></div>
       </div>}
       {report.link_state === 'connected' && report.auth_state === 'authenticated' && <p className="auth-confirmed" role="status">Authenticated — watch acknowledged the challenge response.</p>}
-      {report.name.toLowerCase() === 'amazfit gtr 2e' && report.link_state === 'connected' && report.auth_state === 'authenticated' && <div className="auth-panel">
-        <h4>Install original watch face</h4>
-        <p>Experimental positive control. Only the unchanged official Heritage ZAB is accepted. Keep the watch charged and nearby; disconnect the phone Bluetooth.</p>
-        <input ref={controlInput} type="file" accept=".zab,.zip" hidden onChange={e => {const file=e.currentTarget.files?.[0];e.currentTarget.value='';void loadControl(file);}} />
-        <button className="secondary" disabled={!!busy || report.transfer_attempted} onClick={() => controlInput.current?.click()}>Load original Heritage ZAB</button>
-        {control && <p>{control.name} · {control.bytes.length.toLocaleString()} bytes · native SHA-256 checked before transfer</p>}
-        <label className="partial-opt"><input type="checkbox" checked={confirmed} disabled={!!busy || !control || report.transfer_attempted} onChange={e=>setConfirmed(e.target.checked)} /> I confirm this is the original watch face for my watch and accept the experimental transfer.</label>
-        <button className="primary" disabled={!!busy || !control || !confirmed || report.transfer_attempted} onClick={() => void install()}>Install on Watch</button>
-        {report.transfer_attempted && <p>Reconnect before another attempt.</p>}
-      </div>}
       {progress && <div className="auth-panel" role="status"><strong>{progress.stage}</strong><progress max={progress.total} value={progress.acknowledged} style={{width:'100%'}}/><p>{Math.floor(progress.acknowledged * 100 / progress.total)}% data acknowledged · {progress.acknowledged.toLocaleString()} / {progress.total.toLocaleString()} bytes</p>{!installed && !busy && <p>Installation not confirmed.</p>}</div>}
       {installed && <p className="auth-confirmed">Watch acknowledged finalization. Confirm Heritage on the physical watch.</p>}
       <dl className="device-info">{Object.entries(report.information).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Not reported'}</dd></div>)}</dl>
@@ -164,6 +161,18 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
       {report.notices.map((notice,i) => <p className="diagnostic" key={i}>{notice}</p>)}
       <details><summary>GATT services and characteristic properties (cached)</summary>{report.services.map(service => <div className="gatt-service" key={service.uuid}><strong>{service.uuid}</strong>{service.characteristics.map(characteristic => <p key={characteristic.uuid}>{characteristic.uuid} · {characteristic.properties}</p>)}</div>)}</details>
     </div>}
+    <div className="auth-panel install-panel">
+      <h4>Install original watch face</h4>
+      <p>Choose the original Heritage file. Preparing a file does not send anything to the watch.</p>
+      <input ref={controlInput} type="file" accept=".zab,.zip,.bin" hidden onChange={e => {const file=e.currentTarget.files?.[0];e.currentTarget.value='';void loadControl(file);}} />
+      <button className="secondary" disabled={!!busy || preparing} onClick={() => controlInput.current?.click()}>{preparing ? 'Validating file…' : 'Load original Heritage ZAB / BIN'}</button>
+      {preparing && <p role="status">Preparing file locally — Bluetooth controls remain available.</p>}
+      {fileError && <p className="diagnostic" role="alert">{fileError}</p>}
+      {control ? <p className="auth-confirmed" role="status">File ready — SHA-256 verified. {control.name} · {control.bytes.length.toLocaleString()} bytes</p> : !preparing && !fileError && <p>No validated file selected.</p>}
+      <label className="partial-opt"><input type="checkbox" checked={confirmed} disabled={!!busy || preparing || !control} onChange={e=>setConfirmed(e.target.checked)} /> I confirm this is the original watch face for my watch and accept the experimental transfer.</label>
+      <button className="primary" disabled={!!busy || preparing || !control || !confirmed || !!statusWarning || report?.name.toLowerCase() !== 'amazfit gtr 2e' || report?.link_state !== 'connected' || report?.auth_state !== 'authenticated' || report?.transfer_attempted} onClick={() => void install()}>Install on Watch</button>
+      {report?.transfer_attempted ? <p>Reconnect before another attempt.</p> : report?.link_state !== 'connected' || report?.auth_state !== 'authenticated' || !!statusWarning ? <p>Connect and authenticate the GTR 2e to enable installation.</p> : null}
+    </div>
     <p className="fine">Original control transfer is experimental. Converted files remain blocked. Watch acknowledgement does not establish visual correctness.</p>
   </section>;
 }
