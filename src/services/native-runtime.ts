@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.3.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.3.1', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 
@@ -55,4 +55,11 @@ export async function watchConnectionStatus(): Promise<ConnectionReport | null> 
 }
 export async function disconnectWatch(): Promise<void> {
   return invoke<void>('disconnect_watch');
+}
+
+export async function cancelBleOperation(): Promise<void> {
+  return invoke<void>('cancel_ble_operation');
+}
+export async function inspectWatch(): Promise<ConnectionReport> {
+  return invoke<ConnectionReport>('inspect_watch');
 }

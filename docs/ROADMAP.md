@@ -7,7 +7,7 @@ The [Desktop Architecture and Delivery Plan](architecture/DESKTOP-PLAN.md) is th
 - [x] Record desktop architecture, scope and acceptance gates
 - [ ] D0 — Freeze editor and record local research/test baseline
 - [ ] D1 — React + TypeScript + Vite + Tauri macOS foundation (source/config added; local install, build and launch pending)
-- [ ] D2 — Device protocol feasibility and unchanged-package transfer control (native discovery validated on Mac; advertised GTR 2e; v0.3 BLE connection/identity diagnostics implemented, connection QA and positive control pending)
+- [ ] D2 — Device protocol feasibility and unchanged-package transfer control (native discovery validated on Mac; advertised GTR 2e; v0.3 BLE connection/identity diagnostics implemented, v0.3.1 stability hotfix pending Mac QA; positive control pending)
 - [ ] D3 — Persistent watch library and faithful previews
 - [ ] D4 — GTR47 → GTR2 conversion validated on physical watch
 - [ ] D5 — Installation integrated in desktop app with verified transfer

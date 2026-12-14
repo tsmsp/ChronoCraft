@@ -1,6 +1,6 @@
 [package]
 name = "chronocraft-desktop"
-version = "0.3.0"
+version = "0.3.1"
 description = "Local-first Amazfit watch face workspace"
 edition = "2021"
 
@@ -11,7 +11,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 tauri-plugin-dialog = "2"
-tokio = { version = "1", features = ["time", "sync"] }
+tokio = { version = "1", features = ["time", "sync", "macros", "rt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 btleplug = "=0.11.8"

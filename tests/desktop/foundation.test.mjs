@@ -38,12 +38,24 @@ test('explicit BLE connection has bounded operations and a narrow read allowlist
  const device = await read('src-tauri/src/device.rs');
  const panel = await read('src/features/device/DevicePanel.tsx');
  const main = await read('src-tauri/src/main.rs');
- assert.match(device, /session\._manager = Some\(manager\)/);
+ assert.match(device, /session\._manager = Some\(timeout/);
  assert.match(device, /peripheral\.connect\(\)/);
- assert.match(device, /peripheral\.discover_services\(\)/);
+ assert.doesNotMatch(device, /peripheral\.discover_services\(\)/);
  assert.match(device, /read_label\(&uuid, &char_uuid\)/);
  assert.match(device, /peripheral\.disconnect\(\)/);
  assert.match(main, /\.manage\(device::DeviceState::default\(\)\)/);
  assert.match(panel, /Connect to selected watch/);
  assert.match(panel, /Huami authentication:<\/strong> not attempted/);
+});
+
+test('stability: cancellation is independent of the session lock and reads are opt-in', async () => {
+ const device = await read('src-tauri/src/device.rs');
+ const panel = await read('src/features/device/DevicePanel.tsx');
+ const connect = device.split('async fn connect_selected')[1].split('async fn inspect_selected')[0];
+ assert.doesNotMatch(connect, /peripheral\.read\(/);
+ assert.match(connect, /Duration::from_secs\(12\)/);
+ assert.match(connect, /cancelled\(generation, start\)/);
+ assert.match(device, /fn cancel_ble_operation[\s\S]*?state\.1\.fetch_add/);
+ assert.match(panel, /Read device information \(optional\)/);
+ assert.match(panel, /Cancel requested/);
 });
