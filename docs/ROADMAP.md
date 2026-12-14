@@ -39,3 +39,12 @@
 - [ ] Phase 13 - Desktop Distribution
 
 Each phase requires validation before progression. Physical display of the official export is confirmed; independent export, duplicate pointers, motion and persistence are not established by the photograph alone.
+
+## Priority gate — device-first conversion
+
+- [x] Native GTR47 digital time conversion proof of concept and unchanged official BIN extraction (desktop tests; real full conversion and hardware transfer pending)
+- [ ] Positive control: direct installation of the unmodified official BIN on physical GTR 2
+- [ ] Validate partial native conversion on device; complete additional fields and preview composition
+- [ ] GTR42 resizing and full analog/hybrid conversion
+- [ ] Integrate validated conversion into ZIP library and implement device transfer
+- [ ] Resume graphical editor features only after installation gate passes

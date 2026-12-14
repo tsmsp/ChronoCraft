@@ -1,0 +1,119 @@
+// Native conversion proof of concept, based on observed legacy descriptors and
+// the public GTR2 field schema. No third-party implementation is incorporated.
+import { scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping } from './watch_importer.mjs';
+
+function fields(data){
+  let p=0;const list=[];
+  function v(){let n=0n;for(let i=0;i<10;i++){if(p>=data.length)throw Error('Truncated varint');const b=data[p++];n|=BigInt(b&127)<<BigInt(i*7);if(!(b&128))return n;}throw Error('Oversized varint');}
+  while(p<data.length){
+    const key=v(),tag=Number(key>>3n),wire=Number(key&7n);if(!tag||tag>1024)throw Error('Invalid field tag');
+    let value;if(wire===0)value=v();else if([1,2,5].includes(wire)){const n=wire===2?Number(v()):wire===1?8:4;if(!Number.isSafeInteger(n)||n<0||n>data.length-p)throw Error('Truncated field');value=data.subarray(p,p+n);p+=n;}else throw Error('Unsupported wire type');
+    list.push({tag,wire,value});
+  }return list;
+}
+function one(list,tag,wire){const a=list.filter(f=>f.tag===tag);if(a.length!==1||a[0].wire!==wire)throw Error('Expected field '+tag);return a[0].value;}
+function number(list,tag){const n=Number(one(list,tag,0));if(!Number.isSafeInteger(n)||n<0||n>0xffffffff)throw Error('Invalid numeric field');return n;}
+function sub(list,tag){return fields(one(list,tag,2));}
+function exact(list,tags){if(list.length!==tags.length||tags.some(t=>list.filter(f=>f.tag===t).length!==1))throw Error('Unexpected fields');}
+function join(parts){const out=new Uint8Array(parts.reduce((n,b)=>n+b.length,0));let p=0;for(const b of parts){out.set(b,p);p+=b.length;}return out;}
+function vi(n){if(!Number.isSafeInteger(n)||n<0||n>0xffffffff)throw Error('Invalid unsigned integer');const a=[];while(n>=128){a.push(n%128+128);n=Math.floor(n/128);}a.push(n);return Uint8Array.from(a);}
+const num=(tag,n)=>join([vi(tag*8),vi(n)]);
+const msg=(tag,b)=>join([vi(tag*8+2),vi(b.length),b]);
+const le=(n)=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,n,true);return a;};
+
+export function parseLegacyClock(data){
+  const blocks=scanDial(data),index=legacyIndex(data,blocks);
+  if(!index||index.resolution!==454||data[16]!==40)throw Error('Only indexed GTR 47 mm / 454x454 legacy format is supported in this proof of concept');
+  const v=new DataView(data.buffer,data.byteOffset,data.byteLength),length=v.getUint32(56,true);
+  if(v.getUint32(60,true)!==64||!length||64+length>=blocks[0].offset)throw Error('Invalid legacy descriptor');
+  const desc=fields(data.subarray(64,64+length)),meta=sub(desc,1);exact(meta,[1,2]);
+  const total=number(meta,1),start=64+length,tableEnd=start+total+4*blocks.length;
+  if(number(meta,2)!==blocks.length||tableEnd+index.alignment!==blocks[0].offset)throw Error('Descriptor/resource mismatch');
+  let cursor=0;const groups=new Map();
+  for(const f of desc.filter(f=>f.tag!==1)){
+    if(f.wire!==2||groups.has(f.tag))throw Error('Unexpected descriptor');
+    const g=fields(f.value);exact(g,[1,2]);const offset=number(g,1),len=number(g,2);
+    if(offset!==cursor||len===0||offset+len>total)throw Error('Descriptor offsets invalid');
+    groups.set(f.tag,data.subarray(start+offset,start+offset+len));cursor+=len;
+  }
+  if(cursor!==total||!groups.has(2)||!groups.has(3))throw Error('Legacy background/time groups missing');
+  const bg=fields(groups.get(2)),background=sub(bg,1);exact(background,[1,2,3]);
+  if(number(background,1)!==0||number(background,2)!==0||number(background,3)!==0)throw Error('Unsupported background mapping');
+  const omitted=[...groups.keys()].filter(k=>![2,3].includes(k)).map(k=>'legacy group '+k);
+  for(const f of bg)if(![1,3].includes(f.tag))omitted.push('background field '+f.tag);
+  const time=fields(groups.get(3)),pairs=[];
+  for(const [tag,kind] of [[1,'hour'],[2,'minute'],[3,'second']]){
+    if(!time.some(f=>f.tag===tag))continue;
+    const pair=sub(time,tag);exact(pair,[1,2]);
+    const a=sub(pair,1),b=sub(pair,2);exact(a,[1,2,3,4]);exact(b,[1,2,3,4]);
+    const x=number(a,1),y=number(a,2),base=number(a,3),count=number(a,4);
+    const x2=number(b,1);
+    if(count!==10||number(b,4)!==10||number(b,3)!==base||number(b,2)!==y||base+10>blocks.length)throw Error('Unsupported separate digit font or layout: '+kind);
+    const font=blocks.slice(base,base+10),w=font[0].width,h=font[0].height,spacing=x2-x-w;
+    if(!font.every(g=>g.width===w&&g.height===h)||spacing<0||spacing>64||x2+w>454||y+h>454)throw Error('Unsupported digit geometry: '+kind);
+    pairs.push({kind,x,y,base,count:10,width:w,height:h,spacing});
+  }
+  if(!pairs.some(p=>p.kind==='hour')||!pairs.some(p=>p.kind==='minute'))throw Error('Hour/minute pair required');
+  let separator=null;
+  if(time.some(f=>f.tag===10)){
+    const a=sub(time,10);exact(a,[1,2,3]);const x=number(a,1),y=number(a,2),base=number(a,3),b=blocks[base];
+    if(!b||x+b.width>454||y+b.height>454)throw Error('Invalid separator');
+    separator={x,y,base};
+  }
+  for(const f of time)if(![1,2,3,10].includes(f.tag))omitted.push('time field '+f.tag+(f.tag===4?' (AM/PM; output uses 24h)':''));
+  return {resolution:454,background:0,pairs,separator,omitted,blocks};
+}
+function bitmap(w,h,pixels){return join([Uint8Array.from([66,77,255,255]),le(w),le(h),le(32),le(24),le(1),pixels]);}
+function previewBitmap(data,plan){
+  const bg=plan.blocks[0],pixels=data.slice(bg.start,bg.end);
+  for(let i=3;i<pixels.length;i+=4)pixels[i]=255;
+  function draw(index,x,y){const b=plan.blocks[index];for(let row=0;row<b.height;row++)for(let col=0;col<b.width;col++){
+    const a=b.start+(row*b.width+col)*4,j=((y+row)*454+x+col)*4,alpha=data[a+3];
+    for(let k=0;k<3;k++)pixels[j+k]=Math.round((data[a+k]*alpha+pixels[j+k]*(255-alpha))/255);
+  }}
+  for(const p of plan.pairs){const value={hour:10,minute:8,second:32}[p.kind];draw(p.base+Math.floor(value/10),p.x,p.y);draw(p.base+value%10,p.x+p.width+p.spacing,p.y);}
+  if(plan.separator)draw(plan.separator.base,plan.separator.x,plan.separator.y);
+  const out=new Uint8Array(306*306*4);
+  for(let y=0;y<306;y++)for(let x=0;x<306;x++){const i=(Math.floor(y*454/306)*454+Math.floor(x*454/306))*4;out.set(pixels.subarray(i,i+4),(y*306+x)*4);}
+  return bitmap(306,306,out);
+}
+export function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
+  if(!heritageMapping(referenceDial,scanDial(referenceDial)))throw Error('Exact Heritage reference layout required');
+  const plan=parseLegacyClock(data);
+  if(plan.omitted.length&&!allowPartial)throw Error('Conversion would omit: '+plan.omitted.join(', ')+'; explicitly opt in to the partial clock experiment');
+  const bitmaps=[previewBitmap(data,plan),data.slice(plan.blocks[0].offset,plan.blocks[0].end)];
+  const ids=new Map();
+  function add(index){if(ids.has(index))return ids.get(index);const b=plan.blocks[index],rid=bitmaps.length+1;bitmaps.push(data.slice(b.offset,b.end));ids.set(index,rid);return rid;}
+  // Preserve contiguous 0–9 sets even when different time pairs share a font.
+  const sets=new Map();
+  for(const p of plan.pairs){if(!sets.has(p.base)){const rid=bitmaps.length+1;for(let i=0;i<10;i++){const b=plan.blocks[p.base+i];bitmaps.push(data.slice(b.offset,b.end));}sets.set(p.base,rid);}}
+  const separator=plan.separator?msg(4,join([msg(1,join([num(1,plan.separator.x),num(2,plan.separator.y)])),num(2,add(plan.separator.base))])):null;
+  const entries=plan.pairs.map(p=>{
+    const lang=join([num(1,2),msg(2,join([num(1,sets.get(p.base)),num(2,10)]))]);
+    const image=join([num(1,p.x),num(2,p.y),msg(4,lang)]);
+    const text=join([msg(1,image),num(3,0),num(4,p.spacing),num(5,1)]);
+    return msg(1,join([num(1,{hour:0,minute:1,second:2}[p.kind]),num(2,1),msg(3,text),...(p.kind==='hour'&&separator?[separator]:[])]));
+  });
+  const bg=referenceDial.slice(64,76),time=msg(1,join(entries)),params=join([bg,time]);
+  const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)]))]);
+  const head=referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
+  v.setUint32(36,Math.max(bg.length,time.length),true);v.setUint32(40,desc.length,true);
+  const prefix=join([head,desc,params]),tableEnd=prefix.length+4*bitmaps.length,pad=(4-tableEnd%4)%4;
+  let at=pad;const offsets=bitmaps.map(b=>{const offset=at;at+=b.length;return le(offset);});
+  const dial=join([prefix,...offsets,new Uint8Array(pad).fill(255),...bitmaps]);
+  const result=scanDial(dial);
+  if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
+  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:plan.pairs.map(p=>p.kind),separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
+}
+export function encodeRawReference(dial,reference){
+  if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');
+  // Raw blocks are recognized by the existing decoder; hardware acceptance is not established.
+  const chunks=[],head=reference.slice(0,40);
+  let p=0;while(p+4096<=dial.length){chunks.push(Uint8Array.of(78),le(4105),le(4096),dial.subarray(p,p+4096));p+=4096;}
+  chunks.push(dial.subarray(p));
+  const body=join(chunks),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
+  v.setUint32(22,40+body.length,true);v.setUint32(32,dial.length,true);
+  const source=join([head,body]),decoded=decodeUIHH(source);
+  if(decoded.length!==dial.length||!decoded.every((b,i)=>b===dial[i]))throw Error('Target decode round-trip mismatch');
+  return source;
+}
