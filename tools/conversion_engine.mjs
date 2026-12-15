@@ -23,6 +23,33 @@ const num=(tag,n)=>join([vi(tag*8),vi(n)]);
 const msg=(tag,b)=>join([vi(tag*8+2),vi(b.length),b]);
 const le=(n)=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,n,true);return a;};
 
+// Legacy group 10 stores bitmap clock hands. GTR offsets are relative
+// to screen center; target coordinates are absolute (454 / 2).
+function signed(list,tag){
+  const raw=one(list,tag,0);
+  if(raw>0xffffffffn && raw<0xffffffff80000000n)throw Error('Invalid signed offset');
+  return Number(BigInt.asIntN(32,raw));
+}
+function parseAnalog(group,blocks,omitted){
+  const fs=fields(group),hands=[];
+  for(const [tag,kind] of [[1,'hour'],[2,'minute'],[3,'second']]){
+    if(!fs.some(f=>f.tag===tag))continue;
+    const hand=sub(fs,tag);
+    if(!hand.some(f=>f.tag===5))throw Error('Unsupported '+kind+' hand: bitmap pointer required');
+    if(hand.some(f=>f.tag===6))throw Error('Unsupported '+kind+' hand: custom angle sector');
+    const image=sub(hand,5);exact(image,[1,2,3]);
+    const index=number(image,3),px=number(image,1),py=number(image,2),b=blocks[index];
+    const center=hand.some(f=>f.tag===3)?sub(hand,3):null;
+    if(center)exact(center,[1,2]);
+    const x=227+(center?signed(center,1):0),y=227+(center?signed(center,2):0);
+    if(!b||index===0||px>=b.width||py>=b.height||x<0||x>=454||y<0||y>=454||b.width>454||b.height>454)throw Error('Unsupported '+kind+' pointer geometry');
+    for(const f of hand)if(![3,5].includes(f.tag))omitted.push(kind+' hand field '+f.tag);
+    hands.push({kind,index,px,py,x,y});
+  }
+  if(!hands.some(h=>h.kind==='hour')||!hands.some(h=>h.kind==='minute'))throw Error('Analog hour and minute pointers required');
+  for(const f of fs)if(![1,2,3].includes(f.tag))omitted.push('analog overlay field '+f.tag);
+  return hands;
+}
 function parseLegacyClock(data){
   const blocks=scanDial(data),index=legacyIndex(data,blocks);
   if(!index||index.resolution!==454||data[16]!==40)throw Error('Only indexed GTR 47 mm / 454x454 legacy format is supported in this proof of concept');
@@ -38,12 +65,13 @@ function parseLegacyClock(data){
     if(offset!==cursor||len===0||offset+len>total)throw Error('Descriptor offsets invalid');
     groups.set(f.tag,data.subarray(start+offset,start+offset+len));cursor+=len;
   }
-  if(cursor!==total||!groups.has(2)||!groups.has(3))throw Error('Legacy background/time groups missing');
+  if(cursor!==total||!groups.has(2)||(!groups.has(3)&&!groups.has(10)))throw Error('Legacy background or supported clock group missing');
   const bg=fields(groups.get(2)),background=sub(bg,1);exact(background,[1,2,3]);
   if(number(background,1)!==0||number(background,2)!==0||number(background,3)!==0)throw Error('Unsupported background mapping');
-  const omitted=[...groups.keys()].filter(k=>![2,3].includes(k)).map(k=>'legacy group '+k);
+  const omitted=[...groups.keys()].filter(k=>![2,3,10].includes(k)).map(k=>'legacy group '+k);
   for(const f of bg)if(![1,3].includes(f.tag))omitted.push('background field '+f.tag);
-  const time=fields(groups.get(3)),pairs=[];
+  const hands=groups.has(10)?parseAnalog(groups.get(10),blocks,omitted):[];
+  const time=groups.has(3)?fields(groups.get(3)):[],pairs=[];
   for(const [tag,kind] of [[1,'hour'],[2,'minute'],[3,'second']]){
     if(!time.some(f=>f.tag===tag))continue;
     const pair=sub(time,tag);exact(pair,[1,2]);
@@ -55,7 +83,7 @@ function parseLegacyClock(data){
     if(!font.every(g=>g.width===w&&g.height===h)||spacing<0||spacing>64||x2+w>454||y+h>454)throw Error('Unsupported digit geometry: '+kind);
     pairs.push({kind,x,y,base,count:10,width:w,height:h,spacing});
   }
-  if(!pairs.some(p=>p.kind==='hour')||!pairs.some(p=>p.kind==='minute'))throw Error('Hour/minute pair required');
+  if(groups.has(3)&&(!pairs.some(p=>p.kind==='hour')||!pairs.some(p=>p.kind==='minute')))throw Error('Digital hour/minute pair required');
   let separator=null;
   if(time.some(f=>f.tag===10)){
     const a=sub(time,10);exact(a,[1,2,3]);const x=number(a,1),y=number(a,2),base=number(a,3),b=blocks[base];
@@ -63,7 +91,7 @@ function parseLegacyClock(data){
     separator={x,y,base};
   }
   for(const f of time)if(![1,2,3,10].includes(f.tag))omitted.push('time field '+f.tag+(f.tag===4?' (AM/PM; output uses 24h)':''));
-  return {resolution:454,background:0,pairs,separator,omitted,blocks};
+  return {resolution:454,background:0,pairs,hands,separator,omitted,blocks};
 }
 function bitmap(w,h,pixels){return join([Uint8Array.from([66,77,255,255]),le(w),le(h),le(32),le(24),le(1),pixels]);}
 function previewBitmap(data,plan){
@@ -75,6 +103,17 @@ function previewBitmap(data,plan){
   }}
   for(const p of plan.pairs){const value={hour:10,minute:8,second:32}[p.kind];draw(p.base+Math.floor(value/10),p.x,p.y);draw(p.base+value%10,p.x+p.width+p.spacing,p.y);}
   if(plan.separator)draw(plan.separator.base,plan.separator.x,plan.separator.y);
+  // Render actual rotating bitmap pointers at sample time 10:08:32.
+  for(const h of plan.hands){
+    const b=plan.blocks[h.index],angle=({hour:10+8/60,minute:8+32/60,second:32}[h.kind])/({hour:12,minute:60,second:60}[h.kind])*2*Math.PI;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    for(let y=0;y<454;y++)for(let x=0;x<454;x++){
+      const dx=x-h.x,dy=y-h.y,sx=Math.round(dx*c+dy*s+h.px),sy=Math.round(-dx*s+dy*c+h.py);
+      if(sx<0||sx>=b.width||sy<0||sy>=b.height)continue;
+      const a=b.start+(sy*b.width+sx)*4,j=(y*454+x)*4,alpha=data[a+3];
+      for(let k=0;k<3;k++)pixels[j+k]=Math.round((data[a+k]*alpha+pixels[j+k]*(255-alpha))/255);
+    }
+  }
   const out=new Uint8Array(306*306*4);
   for(let y=0;y<306;y++)for(let x=0;x<306;x++){const i=(Math.floor(y*454/306)*454+Math.floor(x*454/306))*4;out.set(pixels.subarray(i,i+4),(y*306+x)*4);}
   return bitmap(306,306,out);
@@ -104,7 +143,17 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
     const text=join([msg(1,image),num(3,0),num(4,p.spacing),num(5,1)]);
     return msg(1,join([num(1,{hour:0,minute:1,second:2}[p.kind]),num(2,1),msg(3,text),...(p.kind==='hour'&&separator?[separator]:[])]));
   });
-  const bg=referenceDial===null?fromHex(BASE_BACKGROUND):referenceDial.slice(64,76),time=msg(1,join(entries)),params=join([bg,time]);
+  // Target Time field 2 is analog; Pointer field 4 carries pivot + one-based
+  // resource ID. The same shape occurs in the official Heritage sample.
+  const pointers=plan.hands.map(h=>{
+    const point=join([num(1,h.px),num(2,h.py)]);
+    const pointer=join([msg(1,point),num(2,add(h.index))]);
+    const fullCircle=Uint8Array.of(0x3d,0,0,0xb4,0x43);
+    return msg({hour:1,minute:2,second:3}[h.kind],join([num(1,h.x),num(2,h.y),msg(4,pointer),fullCircle]));
+  });
+  const bg=referenceDial===null?fromHex(BASE_BACKGROUND):referenceDial.slice(64,76);
+  const time=join([...(entries.length?[msg(1,join(entries))]:[]),...(pointers.length?[msg(2,join(pointers))]:[])]);
+  const params=join([bg,time]);
   const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)]))]);
   const head=referenceDial===null?fromHex(BASE_DIAL_HEADER):referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
   v.setUint32(36,Math.max(bg.length,time.length),true);v.setUint32(40,desc.length,true);
@@ -113,7 +162,7 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   const dial=join([prefix,...offsets,new Uint8Array(pad).fill(255),...bitmaps]);
   const result=scanDial(dial);
   if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
-  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:plan.pairs.map(p=>p.kind),separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
+  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.map(h=>'analog '+h.kind)],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
 }
 function encodeRawReference(dial,reference){
   if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');

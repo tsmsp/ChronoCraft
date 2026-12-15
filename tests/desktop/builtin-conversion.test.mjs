@@ -42,3 +42,35 @@ test('built-in conversion still requires consent for omissions',()=>{
   const out=convertWatchBinary(source,null,{allowPartial:true});
   assert.equal(out.report.omitted[0],'legacy group 4');
 });
+
+function analogLegacy({invalidPivot=false,extra=true}={}){
+  const images=[bitmap(454,454),bitmap(20,150),bitmap(16,205),bitmap(8,220)];
+  const bg=msg(1,join(num(1,0),num(2,0),num(3,0)));
+  const hand=(id,x,y)=>join(msg(3,join(num(1,0),num(2,0))),msg(5,join(num(1,x),num(2,y),num(3,id))));
+  const analog=join(msg(1,hand(1,invalidPivot?20:10,125)),msg(2,hand(2,8,180)),msg(3,hand(3,4,200)));
+  const groups=[[2,bg],...(extra?[[9,num(1,1)]]:[]),[10,analog]];
+  let offset=0;const descriptors=groups.map(([tag,g])=>{const d=msg(tag,join(num(1,offset),num(2,g.length)));offset+=g.length;return d;});
+  const desc=join(msg(1,join(num(1,offset),num(2,images.length))),...descriptors);
+  const header=new Uint8Array(64);header.set([72,77,68,73,65,76]);header[16]=40;const v=new DataView(header.buffer);v.setUint32(56,desc.length,true);v.setUint32(60,64,true);
+  offset=0;const table=images.map(b=>{const n=le(offset);offset+=b.length;return n;});
+  return join(header,desc,...groups.map(([,g])=>g),...table,...images);
+}
+test('analog group 10 works without digital group 3',()=>{
+  const input=analogLegacy(),plan=inspectConversionInput(input);
+  assert.equal(plan.pairs.length,0);
+  assert.equal(plan.hands.length,3);
+  assert.deepEqual(plan.hands[0],{kind:'hour',index:1,px:10,py:125,x:227,y:227});
+  assert.throws(()=>convertWatchBinary(input,null),/omit/);
+  const output=convertWatchBinary(input,null,{allowPartial:true});
+  assert.deepEqual(output.report.converted,['analog hour','analog minute','analog second']);
+  assert.deepEqual(output.report.omitted,['legacy group 9']);
+  const blocks=scanDial(decodeUIHH(output.source));
+  assert.deepEqual(blocks.map(b=>[b.width,b.height]),[[306,306],[454,454],[20,150],[16,205],[8,220]]);
+  assert.equal(output.report.deviceValidated,false);
+});
+test('invalid analog pivot fails closed',()=>{
+  assert.throws(()=>inspectConversionInput(analogLegacy({invalidPivot:true})),/pointer geometry/);
+});
+test('analog-only conversion with no omissions needs no partial opt-in',()=>{
+  assert.equal(convertWatchBinary(analogLegacy({extra:false}),null).report.omitted.length,0);
+});

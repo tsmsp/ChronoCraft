@@ -59,7 +59,7 @@ export async function inspectTemplate(bytes) {
         throw error;
       }
       const index=legacyIndex(dial,scanDial(dial));
-      if(index?.resolution===454)return result('convert-47','GTR 1 — 47 mm',454,'Legacy HMDIAL; experimental digital conversion available. Direct installation not supported.',{resources:index.resourceCount});
+      if(index?.resolution===454)return result('convert-47','GTR 1 — 47 mm',454,'Legacy HMDIAL; experimental digital / bitmap analog conversion available. Direct installation not supported.',{resources:index.resourceCount});
       if(index?.resolution===390)return result('convert-42','GTR 1 — 42 mm',390,'Legacy HMDIAL; conversion and scaling required, not implemented.',{resources:index.resourceCount});
       return result('unknown','HMDIAL — legacy',null,'Indexed HMDIAL recognized but target resolution is unknown.',{resources:index?.resourceCount});
     }
