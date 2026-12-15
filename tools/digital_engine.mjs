@@ -43,10 +43,17 @@ export function drawSegments(ctx,text,x,y,w,h,fg,off,ghost){
     if(c===':'){ctx.fillStyle=fg;for(const yy of [.34,.66])ctx.fillRect(at+dw*.3,y+h*yy-t/2,dw*.4,t);}
     else if(c==='%'){ctx.fillStyle=fg;ctx.font=Math.min(h*.46,dw*1.1)+'px monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('%',at+dw/2,y+h/2);}
     else{
-      const segments={a:[t,0,dw-2*t,t],g:[t,mid-t/2,dw-2*t,t],d:[t,h-t,dw-2*t,t],f:[0,t,t,mid-1.5*t],b:[dw-t,t,t,mid-1.5*t],e:[0,mid+t/2,t,mid-1.5*t],c:[dw-t,mid+t/2,t,mid-1.5*t]};
-      for(const [key,[sx,sy,sw,sh]] of Object.entries(segments)){
+      const bevel=t*.47,slant=Math.min(dw*.085,t*.55);
+      const horizontal=(yy)=>[[t,yy],[dw-t,yy],[dw-t+bevel,yy+t/2],[dw-t,yy+t],[t,yy+t],[t-bevel,yy+t/2]];
+      const vertical=(xx,yy,hh)=>[[xx+t/2,yy],[xx+t,yy+bevel],[xx+t,yy+hh-bevel],[xx+t/2,yy+hh],[xx,yy+hh-bevel],[xx,yy+bevel]];
+      const upper=Math.max(t,mid-1.5*t),lower=Math.max(t,mid-1.5*t);
+      const segments={a:horizontal(0),g:horizontal(mid-t/2),d:horizontal(h-t),f:vertical(0,t,upper),b:vertical(dw-t,t,upper),e:vertical(0,mid+t/2,lower),c:vertical(dw-t,mid+t/2,lower)};
+      for(const [key,points] of Object.entries(segments)){
         const on=(map[c]??'').includes(key);
-        if(on||ghost){ctx.fillStyle=on?fg:off;ctx.fillRect(at+sx,y+sy,Math.max(0,sw),Math.max(0,sh));}
+        if(!on&&!ghost)continue;
+        ctx.fillStyle=on?fg:off;ctx.beginPath();
+        points.forEach(([sx,sy],i)=>{const xx=at+sx+slant*(.5-sy/h);const px=Math.max(at,Math.min(at+dw,xx));if(i)ctx.lineTo(px,y+sy);else ctx.moveTo(px,y+sy);});
+        ctx.closePath();ctx.fill();
       }
     }
     at+=dw+unit*.13;
@@ -83,25 +90,26 @@ export function digitalPreset(name){
   const v=variants[name];if(!v)throw new Error('Unknown preset');
   const d=digitalDefaults(v.theme),components=[];
   const add=(kind,text,x,y,width,height,fontSize,extra={})=>components.push({name:text||kind,center:{x,y},recipe:normalizeDigital({...d,kind,text,width,height,fontSize,...extra})});
-  const top=v.hybrid?285:188;
+  if(!v.hybrid){
+    const titles={retro:'Field Classic',databank:'Ultra Retro Amber',sport:'Tactical',led:'Night Drive',minimal:'Mono System'};
+    const live={panel:false,padding:3};
+    // Static labels precede all native fields; avoid overlapping live glyphs.
+    add('status-icon','24H',181,335,36,18,10,{panel:false,padding:1,style:'sans'});
+    add('heart-rate','Heart rate',140,133,94,36,33,live);
+    add('steps','Steps',296,133,145,36,33,live);
+    add('digital-date','Weekday',132,213,76,23,19,{...live,dateFormat:'weekday',style:'mono'});
+    add('digital-date','Date',285,213,115,24,21,live);
+    add('digital-time','Clock',192,274,252,84,78,live);
+    add('segment-display','Seconds',350,291,58,37,34,live);
+    add('battery','Battery',258,335,115,23,21,live);
+    return {title:titles[name],hybrid:false,components};
+  }
+  const top=285;
   add('lcd-panel','LCD panel',227,top+15,330, v.hybrid?112:204,12);
   add('digital-label',v.title,227,v.hybrid?235:104,278,24,16,{panel:false,style:'sans'});
   add('digital-time','Clock',215,top,248,70,58,{panel:false});
   add('segment-display','Seconds',351,top+24,49,35,30,{panel:false});
-  if(v.hybrid){
-    add('digital-date','Date',147,top+47,118,25,21,{panel:false});
-    add('battery','Battery',290,top+47,106,25,21,{panel:false});
-  }else{
-    add('digital-date','Date',155,top-62,110,30,22,{panel:false});
-    add('digital-date','Weekday',303,top-62,118,30,20,{panel:false,dateFormat:'weekday',style:'mono'});
-    add('status-icon','24H',118,top+51,54,23,14,{panel:false});
-    add('status-icon','ALM',186,top+51,55,23,14,{panel:false});
-    add('status-icon','SIG',252,top+51,55,23,14,{panel:false});
-    add('battery','Battery',326,top+51,72,23,19,{panel:false});
-    add('steps','Steps',145,top+119,136,45,30,{panel:true});
-    add('heart-rate','Heart rate',306,top+119,115,45,30,{panel:true});
-    add('digital-label','STEPS',145,top+156,100,20,12,{panel:false});
-    add('digital-label','BPM',306,top+156,80,20,12,{panel:false});
-  }
+  add('digital-date','Date',147,top+47,118,25,21,{panel:false});
+  add('battery','Battery',290,top+47,106,25,21,{panel:false});
   return {title:v.title,hybrid:v.hybrid,components};
 }
