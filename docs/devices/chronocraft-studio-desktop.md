@@ -13,3 +13,7 @@ Open **Studio** in the sidebar. Choose Blank, Analog, Digital or Hybrid and crea
 Studio project output is not a device BIN. A Studio-specific compiler, native format verification and actual installation are future work. Do not send project JSON to the watch.
 
 Validation: pure model/engine checks plus static integration checks. The native macOS build, save dialog and pointer interactions need device-side QA.
+
+## v0.11.0 — analog compilation
+
+In Watch Library, connect and authenticate the GTR 2e. Switch to Studio (the same device session stays mounted). Create an analog project, choose Compile Watchface in Build & install, review the decoded preview, and Export BIN or confirm Install on Watch. The existing candidate validation, SHA-256, native transfer, cancellation, one-attempt-per-link and receipt logging still apply. Recompile after editing. All visible static graphics must be below hour, minute and optional second hands in that order. Hidden layers are explicitly excluded. Digital and sensor layers are not yet compilable. The output uses the existing experimental native header, so it may replace an existing custom face. Verify actual watch rendering. No hardware or native build verification is claimed.

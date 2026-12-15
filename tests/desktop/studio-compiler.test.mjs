@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compileStudioAnalog} from '../../tools/conversion_engine.mjs';
+import {planStudioAnalog} from '../../tools/studio_compile_model.mjs';
+import {decodeUIHH,scanDial} from '../../tools/watch_importer.mjs';
+import {readFile} from 'node:fs/promises';
+const pixel=(width,height,rgba=[15,26,37,255])=>{const data=new Uint8ClampedArray(width*height*4);for(let i=0;i<data.length;i+=4)data.set(rgba,i);return {width,height,rgba:data};};
+const hand=(kind,w,h,px,py)=>({...pixel(w,h,[230,190,80,255]),kind,x:227,y:227,px,py});
+const input=()=>({background:pixel(454,454),hands:[hand('hour',30,151,15,127),hand('minute',23,211,11,187),hand('second',13,225,6,201)]});
+const png='data:image/png;base64,AAAA';
+const layer=(id,source='static')=>({id,name:id,url:png,width:20,height:120,source,center:{x:227,y:227},pivot:{x:10,y:100},visible:true});
+const doc=()=>({format:'chronocraft-studio-v2',name:'Design',canvas:{width:454,height:454},background:{url:png,width:454,height:454},layers:[layer('dial'),layer('hour','hour'),layer('minute','minute'),layer('second','second')]});
+test('Studio compiles an opaque background and three dynamic hands to native source',()=>{
+ const out=compileStudioAnalog(input()),dial=decodeUIHH(out.source),blocks=scanDial(dial);
+ assert.deepEqual(blocks.map(b=>[b.width,b.height]),[[306,306],[454,454],[30,151],[23,211],[13,225]]);
+ assert.deepEqual(Array.from(dial.slice(blocks[1].start,blocks[1].start+4)),[37,26,15,255]);
+ assert.deepEqual(out.report.converted,['analog hour','analog minute','analog second']);
+ assert.equal(out.report.deviceValidated,false);
+ assert.equal(out.report.decodedMatchesDial,true);
+ assert.equal(out.report.omitted.length,0);
+ assert.equal(new DataView(out.source.buffer).getUint32(22,true),out.source.length);
+ assert.ok(out.source.length<=2097152);
+});
+test('Studio rejects invalid geometry and transfer-sized output',()=>{
+ const a=input();a.hands[0].px=30;assert.throws(()=>compileStudioAnalog(a),/geometry/);
+ const b=input();b.hands[1].x=0;assert.throws(()=>compileStudioAnalog(b),/geometry/);
+ const c=input();c.hands[0]=hand('hour',454,454,227,227);c.hands[1]=hand('minute',454,454,227,227);assert.throws(()=>compileStudioAnalog(c),/2 MiB/);
+});
+test('Studio supports two hands and rejects reversed or duplicate hand bindings',()=>{
+ const a=input();a.hands.pop();assert.equal(compileStudioAnalog(a).report.converted.length,2);
+ a.hands.reverse();assert.throws(()=>compileStudioAnalog(a),/order/);
+ const b=input();b.hands[2].kind='minute';assert.throws(()=>compileStudioAnalog(b),/order/);
+});
+test('Studio plan preserves visible static order and explicitly excludes hidden layers',()=>{
+ const p=doc();p.layers.splice(1,0,{...layer('hidden','battery'),visible:false},layer('decoration'));
+ const plan=planStudioAnalog(p);
+ assert.deepEqual(plan.staticLayers.map(l=>l.id),['dial','decoration']);
+ assert.deepEqual(plan.hands.map(l=>l.source),['hour','minute','second']);
+ assert.deepEqual(plan.hidden,['hidden']);
+});
+test('Studio plan refuses lossy layering and unsupported sensor or digital components',()=>{
+ const p=doc();p.layers.push(layer('overlay'));assert.throws(()=>planStudioAnalog(p),/above a clock hand/);
+ const q=doc();q.layers[1].source='battery';assert.throws(()=>planStudioAnalog(q),/Unsupported pointer binding/);
+ const r=doc();r.layers.reverse();assert.throws(()=>planStudioAnalog(r),/ordered|above/);
+});
+test('Studio uses one device session and invalidates stale compiled snapshots',async()=>{
+ const read=p=>readFile(new URL('../../'+p,import.meta.url),'utf8');
+ const panel=await read('src/features/device/DevicePanel.tsx'),studio=await read('src/features/studio/StudioCompilePanel.tsx'),compiler=await read('src/features/studio/studio-compile.ts');
+ assert.match(panel,/TransferContext.Provider value=\{transfer\}/);
+ assert.match(panel,/onInstall:install/);
+ assert.match(studio,/compiled\?\.project===project/);
+ assert.match(studio,/confirmed!==project/);
+ assert.match(studio,/transfer.onInstall\(current.prepared/);
+ assert.match(compiler,/prepareControlFile\(new File/);
+ assert.doesNotMatch(studio,/installWatchface|authenticateWatch/);
+});

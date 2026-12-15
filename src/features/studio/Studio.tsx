@@ -5,6 +5,7 @@ import { angleFor } from '../../../tools/complication_model.mjs';
 import { digitalDefaults, drawDigital, digitalText } from '../../../tools/digital_engine.mjs';
 import { SAMPLE, newId, designDefaults, designLayer, editDesign, editDigital, imageLayer, importImage, makeProject, newDigital, openProject } from './studio-project';
 import { saveStudioProject } from './studio-persistence';
+import { StudioCompilePanel } from './StudioCompilePanel';
 import type { Binding, DesignKind, DesignRecipe, DigitalKind, DigitalRecipe, Layer, LayerAction, Material, Point, Project, ProjectKind, Simulation, Theme } from './studio-types';
 
 const materials:Material[]=['solid','brushed','sunburst','polished','steel','gold','titanium','carbon','enamel','guilloche'];
@@ -200,6 +201,7 @@ export function Studio({active}:{active:boolean}){
     </>}
    </aside>
   </div>
-  <div className="studio-status" role="status"><span>{message}</span><small>Design project · BIN export and watch installation not enabled for Studio projects yet.</small></div>
+  <StudioCompilePanel project={project} editorBusy={busy}/>
+  <div className="studio-status" role="status"><span>{message}</span><small>Design project · Experimental analog BIN compiler</small></div>
  </section>;
 }

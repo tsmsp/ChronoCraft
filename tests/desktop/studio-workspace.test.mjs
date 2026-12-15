@@ -44,12 +44,12 @@ test('digital and hybrid presets are valid v2 documents',()=>{
 test('desktop Studio is additive and project I/O is separate from Bluetooth',async()=>{
  const read=p=>readFile(new URL('../../'+p,import.meta.url),'utf8');
  const app=await read('src/app/App.tsx'),studio=await read('src/features/studio/Studio.tsx'),native=await read('src-tauri/src/main.rs'),save=await read('src-tauri/src/export.rs');
- assert.match(app,/<div hidden=\{workspace!=='library'\}><DevicePanel/);
+ assert.match(app,/<DevicePanel[^>]+libraryVisible=\{workspace==='library'\}/);
  assert.match(app,/<Studio active=\{workspace==='studio'\}/);
  assert.match(studio,/makeProject\('analog'\)/);
  assert.match(studio,/setPointerCapture/);
  assert.match(studio,/saveStudioProject\(snapshot\)/);
- assert.match(studio,/BIN export and watch installation not enabled/);
+ assert.match(studio,/<StudioCompilePanel project=\{project\}/);
  assert.doesNotMatch(studio,/installWatchface|authenticateWatch|disconnectWatch/);
  assert.match(native,/export::save_bin, export::save_studio_project/);
  assert.match(save,/spawn_blocking/);
