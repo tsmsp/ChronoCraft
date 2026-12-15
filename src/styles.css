@@ -16,3 +16,8 @@ main{padding:30px clamp(18px,3vw,38px);min-width:0}.header,.section-top{display:
 .auth-panel input[type=checkbox]{appearance:auto;width:18px;height:18px;min-width:18px;margin:0;padding:0;accent-color:#dfb87c;cursor:pointer}.auth-panel input[type=checkbox]:disabled{cursor:not-allowed;opacity:.55}.install-panel .partial-opt{cursor:pointer;line-height:1.5}.install-panel .auth-confirmed{overflow-wrap:anywhere}
 
 .library select{background:#222831;color:inherit;border:1px solid #414b59;border-radius:6px;padding:7px;margin-left:5px}.detail button{margin:5px 6px 5px 0}
+
+/* Unified import/prepare/install workspace */
+.compact-device{margin-bottom:22px}.compact-device .connection-report{padding-top:8px}.compact-device .device-diagnostics{margin-top:10px}.compact-device .auth-confirmed{margin-bottom:8px}
+.unified-library .library-grid{grid-template-columns:minmax(0,1fr) minmax(255px,320px);align-items:start}.unified-library .collection{min-height:260px}.unified-library .detail{overflow-wrap:anywhere}.template-action-block{border-top:1px solid #394352;margin-top:14px;padding-top:14px}.template-action-block .action-wide{width:100%;margin:8px 0}.template-action-block input[type=checkbox]{appearance:auto;width:18px;height:18px;flex-shrink:0;accent-color:#dfb87c}.template-diagnostics{margin-top:14px;font-size:12px;color:#aab4c2}.template-diagnostics summary,.device-diagnostics summary{cursor:pointer}.transfer-summary{margin:12px 0;padding:14px;background:#1e252e;border:1px solid #394352;border-radius:8px}.transfer-summary progress{width:100%;accent-color:#dfb87c}
+@media(max-width:940px){.unified-library .library-grid{grid-template-columns:1fr}}

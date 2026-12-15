@@ -1,6 +1,6 @@
 [package]
 name = "chronocraft-desktop"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local-first Amazfit watch face workspace"
 edition = "2021"
 

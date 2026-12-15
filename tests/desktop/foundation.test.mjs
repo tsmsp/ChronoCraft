@@ -16,7 +16,7 @@ test('no broad native permissions or fake transport', async () => {
   const cap = await config('src-tauri/capabilities/default.json');
   assert.deepEqual(cap.permissions, ['core:default']);
   assert.match(await read('src-tauri/src/main.rs'), /GTR 2e watch-face transfer \(experimental\)/);
-  assert.match(await read('src/features/device/DevicePanel.tsx'), /Legacy BINs require conversion/);
+  assert.match(await read('src/features/library/WatchLibrary.tsx'), /Installation unavailable/);
 });
 test('React library reuses original package intake', async () => {
   const service = await read('src/services/watch-import.ts');
@@ -31,7 +31,7 @@ test('native discovery and export are scoped and explicit', async () => {
  assert.doesNotMatch(device.split('async fn discover(')[1].split('fn record_event')[0], /\.write\(|\.pair\(|\.subscribe\(/);
  assert.match(await read('src-tauri/Info.plist'), /NSBluetoothAlwaysUsageDescription/);
  assert.match(output, /blocking_save_file/); assert.match(output, /create_new\(true\)/);
- assert.match(await read('src/features/conversion/ConversionPanel.tsx'), /convertWatchBinary/);
+ assert.match(await read('src/features/library/template-inspection.worker.mjs'), /convertWatchBinary/);
 });
 
 test('explicit BLE connection has bounded operations and a narrow read allowlist', async () => {
@@ -92,7 +92,7 @@ test('native watch transfer validates format and integrity before BLE', async ()
  assert.match(device, /active.report.auth_state != "authenticated"/);
  assert.match(transfer, /acknowledged_offset/);
  assert.match(transfer, /command\(p,&control,&mut stream,&\[0xd6\]\)/);
- assert.match(panel, /Install on Watch/);
+ assert.match(await read('src/features/library/WatchLibrary.tsx'), /Install on Watch/);
 });
 
 test('file preparation is isolated from BLE and reports readiness', async () => {
@@ -101,9 +101,22 @@ test('file preparation is isolated from BLE and reports readiness', async () => 
  const loader = await read('src/features/device/prepare-control.ts');
  assert.doesNotMatch(panel, /readReferencePackage/);
  assert.match(panel, /await pollTask.current; await action/);
- assert.match(panel, /fileLock.current = false; setPreparing\(false\)/);
- assert.match(panel, /File ready — format and SHA-256 checked/);
+ assert.match(await read('src/features/library/WatchLibrary.tsx'), /pending.current = false; setPreparing\(false\)/);
+ assert.match(await read('src/features/library/WatchLibrary.tsx'), /File ready — format and SHA-256 checked/);
  assert.match(worker, /crypto.subtle.digest/);
  assert.match(loader, /worker.terminate/);
  assert.match(loader, /30000/);
+});
+
+test('one library file input, no separate install or reference picker', async()=>{
+ const app=await read('src/app/App.tsx');
+ const device=await read('src/features/device/DevicePanel.tsx');
+ const library=await read('src/features/library/WatchLibrary.tsx');
+ assert.doesNotMatch(app, /<WatchLibrary/);
+ assert.doesNotMatch(device, /type="file"/);
+ assert.equal((library.match(/type="file"/g)||[]).length,1);
+ assert.doesNotMatch(library, /<ConversionPanel/);
+ assert.match(library, /reference = items.find/);
+ assert.match(library, /onInstall\(prepared,face.filename\)/);
+ assert.match(device, /installWatchface\(prepared.bytes, prepared.sha256/);
 });

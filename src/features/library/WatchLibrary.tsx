@@ -1,86 +1,146 @@
 import { useRef, useState } from 'react';
 import type { WatchFace } from '../../domain/watch-face';
-import { ConversionPanel } from '../conversion/ConversionPanel';
-import { downloadOriginal, importWatchFaces } from '../../services/watch-import';
-
-import { extractTemplateFile } from '../../services/template-inspection';
-import { saveBin } from '../../services/native-runtime';
+import { downloadOriginal, importWatchFaces, previewAsset } from '../../services/watch-import';
+import { convertTemplateFile } from '../../services/template-inspection';
+import { prepareControlFile } from '../device/prepare-control';
+import type { PreparedWatchface } from '../device/prepare-control';
+import type { TransferProgress } from '../../services/native-runtime';
 
 const labels = {
-  control: 'Original Heritage control',
-  'native-candidate': 'Native format candidate',
-  'native-other': 'Other / unknown native target',
-  'convert-47': 'GTR 47 mm · conversion',
-  'convert-42': 'GTR 42 mm · scaling required',
-  unknown: 'Unsupported / unidentified',
+  control: 'Original Heritage',
+  'native-candidate': 'Native candidate',
+  'native-other': 'Other native format',
+  'convert-47': 'Conversion required',
+  'convert-42': 'Scaling required',
+  unknown: 'Not supported yet',
 } as const;
 
-export function WatchLibrary() {
+interface TransferProps {
+  canInstall: boolean;
+  installReason: string;
+  deviceBusy: boolean;
+  transferring: boolean;
+  progress: TransferProgress | null;
+  transferName: string;
+  transferError: string;
+  installed: boolean;
+  cancelRequested: boolean;
+  onCancel: () => Promise<void>;
+  onInstall: (prepared: PreparedWatchface, filename: string) => Promise<void>;
+}
+
+function TemplateActions({face, reference, canInstall, installReason, deviceBusy, onInstall}: Pick<TransferProps,'canInstall'|'installReason'|'deviceBusy'|'onInstall'> & {face: WatchFace; reference?: WatchFace}) {
+  const [prepared, setPrepared] = useState<PreparedWatchface | null>(null);
+  const [converted, setConverted] = useState<{url:string; omitted:string[]} | null>(null);
+  const [allowPartial, setAllowPartial] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const native = face.template.kind === 'control' || face.template.kind === 'native-candidate';
+  const legacy = face.template.kind === 'convert-47';
+
+  async function prepare() {
+    if (pending.current || deviceBusy || (!native && (!legacy || !reference || !allowPartial))) return;
+    pending.current = true; setPreparing(true); setError(''); setPrepared(null); setConverted(null); setConfirmed(false);
+    try {
+      if (native) {
+        setPrepared(await prepareControlFile(new File([new Uint8Array(face.original)],face.filename)));
+      } else if (reference) {
+        const result = await convertTemplateFile(face.filename,face.original,reference.original,allowPartial);
+        const preview = await previewAsset(result.preview);
+        const candidate = await prepareControlFile(new File([new Uint8Array(result.source)],'converted-gtr2.bin'));
+        setConverted({url:preview,omitted:result.report.omitted});
+        setPrepared(candidate);
+      }
+    } catch (e) { setError(String(e)); }
+    finally { pending.current = false; setPreparing(false); }
+  }
+
+  if (!native && !legacy) return <div className="template-action-block">
+    <strong>Installation unavailable</strong>
+    <p>{face.template.kind === 'convert-42' ? 'This 390 px template requires a scaling and conversion engine that is not implemented.' : 'This binary format or target is not supported by the current decoder. A recovered image does not establish watch compatibility.'}</p>
+  </div>;
+
+  return <div className="template-action-block">
+    {legacy && !reference && <p>Import the original official Heritage ZAB using the Import button above to enable experimental conversion. It will be used automatically as the reference.</p>}
+    {legacy && reference && !prepared && <><p>Reference: {reference.filename}. Only supported digital time elements can be converted. Analog hands and other features may be missing.</p>
+      <label className="partial-opt"><input type="checkbox" checked={allowPartial} disabled={preparing || deviceBusy} onChange={e=>setAllowPartial(e.target.checked)}/> Allow partial conversion</label></>}
+    {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy || (legacy && (!reference || !allowPartial))} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
+    {error && <p className="diagnostic" role="alert">{error}</p>}
+    {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview — not hardware verified.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.join('; ')}</p>}</>}
+    {prepared && <>
+      <p className="auth-confirmed" role="status">File ready — format and SHA-256 checked.</p>
+      <p>{Math.ceil(prepared.bytes.length/1024)} KB · {prepared.kind === 'control' ? 'Original reference' : 'Experimental candidate'}</p>
+      <label className="partial-opt"><input type="checkbox" checked={confirmed} disabled={deviceBusy} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this is intended for GTR 2/2e and accept experimental installation.</label>
+      <button className="primary action-wide" disabled={!confirmed || !canInstall || deviceBusy} onClick={()=>{if(!confirmed || !canInstall || deviceBusy)return;setConfirmed(false);void onInstall(prepared,face.filename);}}>Install on Watch</button>
+      {!canInstall && <p>{installReason}</p>}
+    </>}
+  </div>;
+}
+
+export function WatchLibrary(transfer: TransferProps) {
   const [items, setItems] = useState<WatchFace[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('all');
-  const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState('');
   const busyRef = useRef(false);
-  const face = items.find(p => p.id === selected);
   const visible = items.filter(p => filter === 'all' || (filter === 'native' ? ['control','native-candidate'].includes(p.template.kind) : filter === 'conversion' ? ['convert-47','convert-42'].includes(p.template.kind) : ['native-other','unknown'].includes(p.template.kind)));
-  async function exportSource() {
-    if (!face || exporting || busy || !['control','native-candidate'].includes(face.template.kind)) return;
-    setExporting(true); setExportMessage('');
-    try {
-      const bytes = await extractTemplateFile(face.filename,face.original);
-      const filename = face.filename.replace(/\.(bin|zab|zip)$/i,'').replace(/[^a-z0-9._-]/gi,'_').slice(0,150)+'-original-source.bin';
-      setExportMessage(await saveBin(filename,bytes) ? 'Original BIN exported unchanged. Load it in the GTR 2e installer for an experimental transfer.' : 'Export canceled.');
-    } catch (e) { setExportMessage(String(e)); }
-    finally { setExporting(false); }
-  }
+  const face = visible.find(p => p.id === selected);
+  const reference = items.find(p=>p.template.kind==='control' && p.template.archiveVerified && p.format!=='BIN');
+  const locked = transfer.transferring;
+
   async function importFiles(files: File[]) {
-    if (!files.length || busyRef.current) return;
+    if (!files.length || busyRef.current || locked) return;
     busyRef.current = true; setBusy(true); setWarnings([]);
     try {
       const result = await importWatchFaces(files, items);
-      setItems(result.items); setWarnings(result.warnings);
+      setItems(result.items); setWarnings(result.warnings); setFilter('all');
       setSelected(old => old ?? result.items[0]?.id ?? null);
     } catch (error) { setWarnings([String(error)]); }
     finally { busyRef.current = false; setBusy(false); }
   }
-  return <section className="library">
-    <div className="section-top"><div><h2>Watch faces</h2><p>Original packages · session library</p></div>
-      <button className="primary" disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Importing…' : 'Import ZIP / BIN / ZAB'}</button>
-      <input ref={input} type="file" multiple accept=".zip,.bin,.zab" hidden onChange={e => { const files = Array.from(e.currentTarget.files ?? []); e.currentTarget.value = ''; void importFiles(files); }} />
+
+  return <section className="library unified-library">
+    <div className="section-top"><div><h2>Watch faces</h2><p>Import once. Select a design to prepare, convert or install it.</p></div>
+      <button className="primary" disabled={busy || locked} onClick={() => input.current?.click()}>{busy ? 'Importing…' : 'Import ZIP / BIN / ZAB'}</button>
+      <input ref={input} type="file" multiple accept=".zip,.bin,.zab" hidden onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void importFiles(files);}}/>
     </div>
-    <div className="conversion-actions"><label>Target: Amazfit GTR 2e · <select value={filter} onChange={e=>{setFilter(e.target.value);setSelected(null);setExportMessage('');}}><option value="all">All templates ({items.length})</option><option value="native">Native candidates</option><option value="conversion">Requires conversion</option><option value="unknown">Unknown / other</option></select></label></div>
+    {(transfer.transferName || transfer.transferError) && <div className="transfer-summary" role="status">
+      <strong>{transfer.transferName || 'Installation'}{transfer.installed ? ' — watch acknowledged finalization' : ''}</strong>
+      {transfer.progress && <><p>{transfer.progress.stage}</p><progress max={transfer.progress.total} value={transfer.progress.acknowledged}/><p>{Math.floor(transfer.progress.acknowledged*100/transfer.progress.total)}% data acknowledged</p></>}
+      {transfer.transferring && <button className="secondary" disabled={transfer.cancelRequested} onClick={()=>void transfer.onCancel()}>{transfer.cancelRequested?'Cancel requested':'Cancel transfer'}</button>}
+      {transfer.transferError && <p className="diagnostic" role="alert">{transfer.transferError}</p>}
+      {transfer.installed && <p>Check the actual design on the physical watch.</p>}
+    </div>}
+    <div className="conversion-actions"><label>Target: Amazfit GTR 2e · <select disabled={locked} value={filter} onChange={e=>{setFilter(e.target.value);setSelected(null);}}><option value="all">All templates ({items.length})</option><option value="native">Native candidates</option><option value="conversion">Requires conversion</option><option value="unknown">Unknown / other</option></select></label></div>
     <div className="library-grid">
-      <div className="collection" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void importFiles(Array.from(e.dataTransfer.files)); }}>
-        {!items.length ? <div className="empty"><span className="empty-dial" aria-hidden="true">◷</span><h3>Import a watch face collection</h3><p>Drop ZIP, BIN or ZAB files here. One card per complete package; no manual asset selection.</p></div> :
-          visible.length === 0 ? <p>No templates in this category.</p> : <div className="cards">{visible.map(p => <button key={p.id} className={'watch-card' + (p.id === selected ? ' selected' : '')} onClick={() => {setSelected(p.id);setExportMessage('');}} aria-pressed={p.id === selected}>
-            <div className="thumbnail">{p.previewUrl ? <img src={p.previewUrl} alt={p.previewKind === 'embedded' ? 'Embedded preview' : 'Partial preview'} /> : <span>Preview unavailable</span>}</div>
-            <strong>{p.filename}</strong><small>{p.format} · {Math.ceil(p.original.length / 1024)} KB</small>
-            <small>{labels[p.template.kind]}</small></button>)}</div>}
+      <div className="collection" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void importFiles(Array.from(e.dataTransfer.files));}}>
+        {!items.length ? <div className="empty"><span className="empty-dial" aria-hidden="true">◷</span><h3>Import watch faces</h3><p>Drop ZIP, BIN or ZAB files here.</p></div> : visible.length===0 ? <p>No templates in this category.</p> :
+          <div className="cards">{visible.map(p=><button key={p.id} disabled={locked} className={'watch-card'+(p.id===selected?' selected':'')} onClick={()=>setSelected(p.id)} aria-pressed={p.id===selected}>
+            <div className="thumbnail">{p.previewUrl?<img src={p.previewUrl} alt={p.previewKind==='embedded'?'Embedded preview':'Partial preview'}/>:<span>Preview unavailable</span>}</div>
+            <strong>{p.filename}</strong><small>{p.format} · {Math.ceil(p.original.length/1024)} KB</small><small>{labels[p.template.kind]}</small>
+          </button>)}</div>}
       </div>
       <aside className="detail">
-        <h3>Package details</h3>
-        {!face ? <p>Select a watch face to inspect it.</p> : <>
-          <div className="detail-preview">{face.previewUrl ? <img src={face.previewUrl} alt={face.previewKind + ' preview'} /> : <span>Preview unavailable</span>}</div>
+        <h3>Selected watch face</h3>
+        {!face ? <p>Select a design to view available actions.</p> : <>
+          <div className="detail-preview">{face.previewUrl?<img src={face.previewUrl} alt={face.previewKind+' preview'}/>:<span>Preview unavailable</span>}</div>
           <h4>{face.filename}</h4><p><strong>{labels[face.template.kind]}</strong></p>
-          <p>{face.template.model}{face.template.resolution ? ' · '+face.template.resolution+' × '+face.template.resolution : ''}</p>
-          <p>{face.template.detail}</p>
-          {face.template.resources !== undefined && <p>{face.template.resources} recognized image resources{face.template.archiveVerified ? ' · source/dial match verified' : ''}</p>}
-          {face.template.kind === 'convert-47' && <p>Use the conversion lab below to generate a partial digital BIN, save it, then load it in the installer.</p>}
-          {face.template.kind === 'convert-42' && <p>390 px resizing is not yet supported.</p>}
-          {['control','native-candidate'].includes(face.template.kind) && <button className="secondary" disabled={exporting || busy} onClick={()=>void exportSource()}>{exporting?'Extracting…':'Export original source BIN…'}</button>}
-          {exportMessage && <p role="status">{exportMessage}</p>}
-          <p>{face.previewKind === 'embedded' ? 'Embedded preview' : face.previewKind === 'partial' ? 'Recovered background or partial preview, not full rendering.' : 'No supported preview recovered.'}</p>
-          {face.diagnostic && <p className="diagnostic">{face.diagnostic}</p>}
-          <button className="secondary" onClick={() => downloadOriginal(face)}>Download original</button>
-          <p className="fine">Native 454 px candidates can be loaded in Install watch face on GTR 2e for experimental transfer. Candidate classification is not hardware certification.</p>
+          <p>{face.template.model}{face.template.resolution?' · '+face.template.resolution+' × '+face.template.resolution:''}</p>
+          <TemplateActions key={face.id+':'+(reference?.id??'none')} face={face} reference={reference} canInstall={transfer.canInstall} installReason={transfer.installReason} deviceBusy={transfer.deviceBusy} onInstall={transfer.onInstall}/>
+          <details className="template-diagnostics"><summary>File details</summary>
+            <p>{face.template.detail}</p>
+            <p>{face.previewKind==='embedded'?'Embedded preview':face.previewKind==='partial'?'Recovered image, not a complete rendering':'No supported preview recovered'}</p>
+            {face.diagnostic && <p className="diagnostic">{face.diagnostic}</p>}
+            <p>Header: {Array.from(face.original.subarray(0,16),b=>b.toString(16).padStart(2,'0')).join(' ')}</p>
+            <button className="secondary" onClick={()=>downloadOriginal(face)}>Download original</button>
+          </details>
         </>}
       </aside>
     </div>
-    <ConversionPanel face={face} />
-    {warnings.length > 0 && <details className="warnings"><summary>{warnings.length} import notice(s)</summary><ul>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></details>}
+    {warnings.length>0 && <details className="warnings"><summary>{warnings.length} import notice(s)</summary><ul>{warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></details>}
   </section>;
 }
