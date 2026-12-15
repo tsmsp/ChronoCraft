@@ -91,5 +91,5 @@ export function editDigital(layer:Layer,recipe:DigitalRecipe):Layer{
 export function newDigital(kind:DigitalRecipe['kind'],theme:DigitalRecipe['theme']):Layer{
  const d=digitalDefaults(theme),label=kind.replaceAll('-',' ');
  const sizing=kind==='digital-time'?{width:270,height:82,fontSize:62}:kind==='lcd-panel'?{width:300,height:110,fontSize:20}:{width:124,height:42,fontSize:25};
- return digitalLayer({...d,...sizing,kind,text:kind==='digital-label'?'CHRONOCRAFT':kind==='status-icon'?'AM/PM':'',panel:kind==='lcd-panel'||kind==='digital-time'},label);
+ return digitalLayer({...d,...sizing,kind,text:kind==='digital-label'?'CHRONOCRAFT':kind==='status-icon'?'24H':'',panel:kind==='lcd-panel'||kind==='digital-time'},label);
 }
