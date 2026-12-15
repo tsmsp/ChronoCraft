@@ -33,12 +33,13 @@ export function StudioCompilePanel({project,editorBusy}:{project:Project;editorB
  }
  return <section className="studio-compile">
   <div className="studio-panel-head"><div><h3>Build & install</h3><p>Experimental GTR 2e analog and digital compiler · native UIHH BIN</p></div><button className="primary" disabled={locked} onClick={compile}>{busy||'Compile Watchface'}</button></div>
-  <p>Supports ordered analog hands, 24-hour digital clocks, date, weekday, battery, steps and heart rate. Decorative LCD panels are preserved. AM/PM and 12-hour mode are not yet supported.</p>
+  <p>Supports ordered analog hands, 24-hour digital clocks, date, weekday, battery, steps and heart rate. Decorative LCD panels are preserved. For 24-hour projects, legacy AM/PM indicators become static 24H labels in the compiled BIN. Native 12-hour mode remains unsupported.</p>
   {compiled&&!current&&<p className="diagnostic">Design changed. Recompile before export or installation.</p>}
   {current&&<div className="studio-compiled-result">
     <img src={current.preview} alt="Preview decoded from compiled BIN at 10:08:32"/>
     <div><h4>{current.filename}</h4><p>{Math.ceil(current.prepared.bytes.length/1024)} KB · Format and SHA-256 checked</p>
     <p>Preserved: {current.preserved.join(', ')}. Preview at 10:08:32; watch rendering not verified.</p>
+    {current.warnings.length>0&&<div className="diagnostic" role="status"><strong>Compatibility adjustments:</strong>{current.warnings.map(w=><p key={w}>{w}</p>)}</div>}
     {current.hidden.length>0&&<p>Hidden layers deliberately excluded: {current.hidden.join(', ')}.</p>}
     <p>Uses the existing experimental native header; may replace a previously installed custom face. Verify on the watch.</p>
     <div className="studio-mini-actions"><button className="secondary" disabled={locked} onClick={exportBin}>Export BIN</button></div>
