@@ -100,3 +100,13 @@ test('all built-in digital presets pass native planning including legacy 24-hour
   if(badge){badge.digital.text='AM/PM';assert.deepEqual(planStudio(p).replacements,[badge.id],name);}
  }
 });
+
+test('refined LCD cases keep native fields inside the 454 canvas and decorations below live data',()=>{
+ for(const name of ['retro','sport','databank','led','minimal']){
+  const p=doc();p.layers=digitalPreset(name).components.map((c,i)=>({...layer(String(i)),name:c.name,width:c.recipe.width,height:c.recipe.height,center:c.center,pivot:{x:Math.floor(c.recipe.width/2),y:Math.floor(c.recipe.height/2)},digital:c.recipe}));
+  const plan=planStudio(p);
+  assert.equal(plan.dynamicLayers.length,7,name);
+  assert.equal(plan.staticLayers.length,1,name);
+  for(const l of p.layers){const x=l.center.x-l.pivot.x,y=l.center.y-l.pivot.y;assert.ok(x>=0&&y>=0&&x+l.width<=454&&y+l.height<=454,name);}
+ }
+});
