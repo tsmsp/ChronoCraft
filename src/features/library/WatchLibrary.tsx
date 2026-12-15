@@ -74,7 +74,7 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
   </div>;
 
   return <div className="template-action-block">
-    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports time, bitmap hands, center covers and recognized integer sensor digits (steps, calories, heart rate and battery). Other complications may be missing.</p>
+    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports time, bitmap hands, center covers and recognized sensor digits (steps, calories, heart rate, battery, distance) and separate numeric month/day. Other complications may be missing.</p>
       <label className="partial-opt"><input type="checkbox" checked={allowPartial} disabled={preparing || deviceBusy} onChange={e=>setAllowPartial(e.target.checked)}/> Allow partial conversion</label></>}
     {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
     {error && <p className="diagnostic" role="alert">{error}</p>}

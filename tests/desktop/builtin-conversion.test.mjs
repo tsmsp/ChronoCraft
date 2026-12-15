@@ -100,16 +100,18 @@ test('preview composites transparent hidden colors onto black without rewriting 
   assert.deepEqual(Array.from(dial.subarray(blocks[1].start,blocks[1].start+4)),[255,100,50,0]);
 });
 
-function metricLegacy({bad=false}={}){
+function metricLegacy({bad=false,extended=false,narrow=false}={}){
  const images=[bitmap(454,454),...Array.from({length:10},()=>bitmap(8,12))];
  const bg=msg(1,join(num(1,0),num(2,0),num(3,0)));
  const digit=(x,y)=>join(num(1,x),num(2,y),num(3,1),num(4,10));
  const pair=(x,y)=>join(msg(1,digit(x,y)),msg(2,digit(x+9,y)));
  const time=join(msg(1,pair(100,100)),msg(2,pair(140,100)));
- const number=(y,count=10)=>join(num(1,20),num(2,y),num(3,100),num(4,y+20),num(5,20),num(6,1),num(7,1),num(8,count));
- const activity=join(msg(2,number(200)),msg(3,number(230,bad?9:10)),msg(5,msg(1,number(260))));
- const battery=msg(1,number(290));
- const groups=[[2,bg],[3,time],[4,activity],[9,battery]];
+ const number=(y,count=10,right=100)=>join(num(1,20),num(2,y),num(3,right),num(4,y+20),num(5,20),num(6,1),num(7,1),num(8,count));
+ if(extended)images.push(bitmap(3,12),bitmap(10,12));
+ const activity=join(msg(2,number(200)),msg(3,number(230,bad?9:10)),...(extended?[msg(4,join(msg(1,number(310)),num(2,12),num(3,11)))]:[]),msg(5,msg(1,number(260))));
+ const battery=msg(1,number(290,10,narrow?36:100));
+ const calendar=msg(1,join(msg(1,join(msg(1,number(340)),msg(3,number(370)))),num(3,1),num(4,1)));
+ const groups=[[2,bg],[3,time],[4,activity],...(extended?[[5,calendar]]:[]),[9,battery]];
  let offset=0;
  const descs=groups.map(([tag,g])=>{const d=msg(tag,join(num(1,offset),num(2,g.length)));offset+=g.length;return d;});
  const desc=join(msg(1,join(num(1,offset),num(2,images.length))),...descs);
@@ -141,4 +143,23 @@ test('unsupported metric font needs partial opt-in and is not encoded',()=>{
  assert.throws(()=>convertWatchBinary(input,null),/omit/);
  const out=convertWatchBinary(input,null,{allowPartial:true});
  assert.equal(out.report.converted.includes('pulse digits'),false);
+});
+
+test('distance keeps decimal and unit resources and calendar binds numeric month/day',()=>{
+ const input=metricLegacy({extended:true}),plan=inspectConversionInput(input);
+ const distance=plan.metrics.find(m=>m.kind==='distance');
+ assert.equal(distance.decimal,11);assert.equal(distance.unit,12);
+ assert.deepEqual(plan.dates.map(d=>[d.kind,d.type,d.pad]),[['month',1,true],['day',2,true]]);
+ assert.equal(plan.omitted.length,0);
+ const out=convertWatchBinary(input,null),dial=decodeUIHH(out.source),blocks=scanDial(dial);
+ assert.ok(out.report.converted.includes('distance digits'));
+ assert.ok(out.report.converted.includes('day digits'));
+ assert.deepEqual(blocks.slice(-2).map(b=>[b.width,b.height]),[[3,12],[10,12]]);
+});
+test('narrow battery can reserve one extra digit with explicit approximation warning',()=>{
+ const input=metricLegacy({narrow:true}),plan=inspectConversionInput(input);
+ assert.equal(plan.metrics.find(m=>m.kind==='battery').expanded,true);
+ assert.ok(plan.omitted.some(s=>s.includes('battery bounding box expanded')));
+ assert.throws(()=>convertWatchBinary(input,null),/omit/);
+ assert.ok(convertWatchBinary(input,null,{allowPartial:true}).report.converted.includes('battery digits'));
 });
