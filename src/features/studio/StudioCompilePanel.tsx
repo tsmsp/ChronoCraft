@@ -32,8 +32,8 @@ export function StudioCompilePanel({project,editorBusy}:{project:Project;editorB
   setConfirmed(null);setMessage('');void transfer.onInstall(current.prepared,current.filename,current.thumbnail);
  }
  return <section className="studio-compile">
-  <div className="studio-panel-head"><div><h3>Build & install</h3><p>Experimental GTR 2e analog compiler · native UIHH BIN</p></div><button className="primary" disabled={locked} onClick={compile}>{busy||'Compile Watchface'}</button></div>
-  <p>One hour hand, one minute hand, optional second hand, ordered bottom to top. Static graphics must sit below the hands. Digital and sensor bindings are not supported yet.</p>
+  <div className="studio-panel-head"><div><h3>Build & install</h3><p>Experimental GTR 2e analog and digital compiler · native UIHH BIN</p></div><button className="primary" disabled={locked} onClick={compile}>{busy||'Compile Watchface'}</button></div>
+  <p>Supports ordered analog hands, 24-hour digital clocks, date, weekday, battery, steps and heart rate. Decorative LCD panels are preserved. AM/PM and 12-hour mode are not yet supported.</p>
   {compiled&&!current&&<p className="diagnostic">Design changed. Recompile before export or installation.</p>}
   {current&&<div className="studio-compiled-result">
     <img src={current.preview} alt="Preview decoded from compiled BIN at 10:08:32"/>
@@ -48,7 +48,7 @@ export function StudioCompilePanel({project,editorBusy}:{project:Project;editorB
   </div>}
   {message&&<p role="status">{message}</p>}
   {(transfer.transferName||transfer.transferError)&&<div className="transfer-summary" role="status">
-   <strong>{transfer.transferName||'Transfer'}{transfer.installed?' — watch acknowledged finalization':''}</strong>
+   <strong>Last transfer: {transfer.transferName||'Transfer'}{transfer.installed?' — watch acknowledged finalization':''}</strong>
    {transfer.progress&&<><p>{transfer.progress.stage}</p><progress value={transfer.progress.acknowledged} max={transfer.progress.total}/></>}
    {transfer.transferring&&<button className="secondary" disabled={transfer.cancelRequested} onClick={()=>void transfer.onCancel()}>{transfer.cancelRequested?'Cancel requested':'Cancel transfer'}</button>}
    {transfer.transferError&&<p className="diagnostic">{transfer.transferError}</p>}

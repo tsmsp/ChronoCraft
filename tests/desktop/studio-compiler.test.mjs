@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compileStudioAnalog} from '../../tools/conversion_engine.mjs';
-import {planStudioAnalog} from '../../tools/studio_compile_model.mjs';
+import {compileStudioAnalog,compileStudioNative} from '../../tools/conversion_engine.mjs';
+import {planStudioAnalog,planStudio} from '../../tools/studio_compile_model.mjs';
 import {decodeUIHH,scanDial} from '../../tools/watch_importer.mjs';
+import {digitalDefaults} from '../../tools/digital_engine.mjs';
 import {readFile} from 'node:fs/promises';
 const pixel=(width,height,rgba=[15,26,37,255])=>{const data=new Uint8ClampedArray(width*height*4);for(let i=0;i<data.length;i+=4)data.set(rgba,i);return {width,height,rgba:data};};
 const hand=(kind,w,h,px,py)=>({...pixel(w,h,[230,190,80,255]),kind,x:227,y:227,px,py});
@@ -53,4 +54,34 @@ test('Studio uses one device session and invalidates stale compiled snapshots',a
  assert.match(studio,/transfer.onInstall\(current.prepared/);
  assert.match(compiler,/prepareControlFile\(new File/);
  assert.doesNotMatch(studio,/installWatchface|authenticateWatch/);
+});
+
+test('native Studio digital clock encodes real digit sets without analog hands',()=>{
+ const digit=()=>Array.from({length:10},()=>pixel(18,32));
+ const fields=[{kind:'hour',x:110,y:170,spacing:2,glyphs:digit()},{kind:'minute',x:210,y:170,spacing:2,glyphs:digit()},{kind:'battery',x:100,y:260,spacing:2,glyphs:digit(),unit:pixel(8,32)}];
+ const out=compileStudioNative({background:pixel(454,454),hands:[],fields});
+ assert.deepEqual(out.report.converted,['hour','minute','battery digits']);
+ assert.equal(out.report.decodedMatchesDial,true);
+ assert.equal(out.report.deviceValidated,false);
+ assert.equal(scanDial(decodeUIHH(out.source)).length,33);
+ assert.throws(()=>compileStudioNative({background:pixel(454,454),hands:[],fields:[fields[0]]}),/hour and minute/);
+ assert.throws(()=>compileStudioNative({background:pixel(454,454),hands:[],fields:[...fields,fields[0]]}),/duplicate/);
+});
+test('native Studio hybrid combines digital clock and analog pointers',()=>{
+ const a=input(),glyphs=Array.from({length:10},()=>pixel(10,18));
+ const out=compileStudioNative({...a,fields:[{kind:'hour',x:100,y:300,spacing:1,glyphs},{kind:'minute',x:140,y:300,spacing:1,glyphs}]});
+ assert.deepEqual(out.report.converted,['hour','minute','analog hour','analog minute','analog second']);
+ assert.equal(out.report.decodedMatchesDial,true);
+});
+
+test('LCD panel and static labels no longer block compilation',()=>{
+ const p=doc();
+ const d={...digitalDefaults(),kind:'lcd-panel',width:20,height:120};
+ p.layers.unshift({...layer('lcd'),digital:d});
+ assert.equal(planStudioAnalog(p).staticLayers[0].name,'lcd');
+ const q=doc();
+ q.layers=[{...layer('lcd'),digital:d},{...layer('clock'),digital:{...d,kind:'digital-time'}}];
+ assert.equal(planStudio(q).dynamicLayers.length,1);
+ q.layers.push({...layer('indicator'),digital:{...d,kind:'status-icon',text:'AM/PM'}});
+ assert.throws(()=>planStudio(q),/AM\/PM/);
 });

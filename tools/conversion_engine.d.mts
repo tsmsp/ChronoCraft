@@ -23,3 +23,6 @@ export function convertWatchBinary(bytes: Uint8Array, reference: ReferencePackag
 export interface StudioBitmap {width:number;height:number;rgba:Uint8Array|Uint8ClampedArray}
 export interface StudioAnalogHand extends StudioBitmap {kind:'hour'|'minute'|'second';x:number;y:number;px:number;py:number}
 export function compileStudioAnalog(input:{background:StudioBitmap;hands:StudioAnalogHand[]}):ConversionResult;
+
+export interface StudioNativeField {kind:'hour'|'minute'|'second'|'battery'|'steps'|'pulse'|'month'|'day'|'weekday';x:number;y:number;spacing:number;alignment?:0|1|2;glyphs:StudioBitmap[];unit?:StudioBitmap}
+export function compileStudioNative(input:{background:StudioBitmap;hands:StudioAnalogHand[];fields:StudioNativeField[]}):ConversionResult;

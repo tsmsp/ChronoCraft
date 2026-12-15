@@ -202,6 +202,6 @@ export function Studio({active}:{active:boolean}){
    </aside>
   </div>
   <StudioCompilePanel project={project} editorBusy={busy}/>
-  <div className="studio-status" role="status"><span>{message}</span><small>Design project · Experimental analog BIN compiler</small></div>
+  <div className="studio-status" role="status"><span>{message}</span><small>Design project · Experimental analog and digital BIN compiler</small></div>
  </section>;
 }
