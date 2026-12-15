@@ -6,7 +6,7 @@ import { digitalDefaults, drawDigital, digitalText } from '../../../tools/digita
 import { SAMPLE, newId, designDefaults, designLayer, editDesign, editDigital, imageLayer, importImage, makeProject, newDigital, openProject } from './studio-project';
 import { saveStudioProject } from './studio-persistence';
 import { StudioCompilePanel } from './StudioCompilePanel';
-import type { Binding, DesignKind, DesignRecipe, DigitalKind, DigitalRecipe, Layer, LayerAction, Material, Point, Project, ProjectKind, Simulation, Theme } from './studio-types';
+import type { Binding, DesignKind, DesignRecipe, DigitalKind, DigitalRecipe, DigitalPresetName, Layer, LayerAction, Material, Point, Project, ProjectKind, Simulation, Theme } from './studio-types';
 
 const materials:Material[]=['solid','brushed','sunburst','polished','steel','gold','titanium','carbon','enamel','guilloche'];
 const bindings:Binding[]=['static','hour','minute','second','battery','stepsGoalPercent'];
@@ -77,6 +77,7 @@ export function Studio({active}:{active:boolean}){
  const [message,setMessage]=useState('Ready. Create a watch face or edit the starter design.');
  const [busy,setBusy]=useState(false);
  const [kind,setKind]=useState<ProjectKind>('analog');
+ const [digitalPreset,setDigitalPreset]=useState<DigitalPresetName>('databank');
  const [pending,setPending]=useState<ProjectKind|'open'|null>(null);
  const [designKind,setDesignKind]=useState<DesignKind>('subdial');
  const [digitalKind,setDigitalKind]=useState<DigitalKind>('digital-time');
@@ -109,7 +110,7 @@ export function Studio({active}:{active:boolean}){
  function undo(){if(!past.length||busy||dragging.current)return;const p=past[past.length-1];setFuture(h=>[project,...h].slice(0,historyLimit));setPast(h=>h.slice(0,-1));setProject(p);selectValid(p);setMessage('Undo');}
  function redo(){if(!future.length||busy||dragging.current)return;const p=future[0];setPast(h=>[...h,project].slice(-historyLimit));setFuture(h=>h.slice(1));setProject(p);selectValid(p);setMessage('Redo');}
  function load(p:Project,fromFile:boolean){setProject(p);setSaved(fromFile?p:null);setSelected(p.layers.at(-1)?.id??null);setPast([]);setFuture([]);setMessage(fromFile?'Project opened':'New project created');}
- function start(action:ProjectKind|'open'){setPending(null);if(action==='open'){openInput.current?.click();return;}try{load(makeProject(action),false);}catch(e){setMessage(String(e));}}
+ function start(action:ProjectKind|'open'){setPending(null);if(action==='open'){openInput.current?.click();return;}try{load(makeProject(action,digitalPreset),false);}catch(e){setMessage(String(e));}}
  function request(action:ProjectKind|'open'){if(busy||dragging.current)return;if(dirty)setPending(action);else start(action);}
  async function runIO(task:()=>Promise<void>){if(io.current)return;io.current=true;setBusy(true);try{await task();}catch(e){setMessage(String(e));}finally{io.current=false;setBusy(false);}}
  function open(file:File|undefined){if(file)void runIO(async()=>load(await openProject(file),true));}
@@ -147,7 +148,7 @@ export function Studio({active}:{active:boolean}){
  return <section className="studio">
   <div className="studio-toolbar">
    <div className="studio-project-title"><label htmlFor="studio-name">PROJECT</label><input id="studio-name" value={project.name} maxLength={100} disabled={busy} onChange={e=>commit({...project,name:e.target.value})}/><small>{dirty?'Unsaved changes':'Ready'} · GTR 2e · 454 × 454</small></div>
-   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select><button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project as…'}</button></div>
+   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select>{kind==='digital'&&<select aria-label="Digital preset" value={digitalPreset} disabled={busy} onChange={e=>setDigitalPreset(e.target.value as DigitalPresetName)}><option value="databank">Ultra Retro Amber</option><option value="retro">Field Classic</option><option value="sport">Tactical</option><option value="led">Night Drive</option><option value="minimal">Mono System</option></select>}<button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project as…'}</button></div>
    <input hidden ref={openInput} type="file" accept=".json,application/json" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';open(f);}}/>
    <input hidden ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,false);}}/>
    <input hidden ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,true);}}/>
