@@ -19,3 +19,7 @@ export interface ConversionResult {
 export function readReferencePackage(bytes: Uint8Array): Promise<ReferencePackage>;
 export function inspectConversionInput(bytes: Uint8Array): ConversionPlan;
 export function convertWatchBinary(bytes: Uint8Array, reference: ReferencePackage | null, options?: { allowPartial?: boolean }): ConversionResult;
+
+export interface StudioBitmap {width:number;height:number;rgba:Uint8Array|Uint8ClampedArray}
+export interface StudioAnalogHand extends StudioBitmap {kind:'hour'|'minute'|'second';x:number;y:number;px:number;py:number}
+export function compileStudioAnalog(input:{background:StudioBitmap;hands:StudioAnalogHand[]}):ConversionResult;

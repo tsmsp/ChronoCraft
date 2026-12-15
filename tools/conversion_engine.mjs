@@ -335,7 +335,9 @@ const BASE_SOURCE_HEADER='554948480200ffffffffff01368e00003b00f3240000d7520500ff
 
 function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   if(referenceDial!==null&&!heritageMapping(referenceDial,scanDial(referenceDial)))throw Error('Exact Heritage reference layout required');
-  const plan=parseLegacyClock(data);
+  return compilePlan(data,parseLegacyClock(data),referenceDial,{allowPartial});
+}
+function compilePlan(data,plan,referenceDial,{allowPartial=false}={}){
   if(plan.omitted.length&&!allowPartial)throw Error('Conversion would omit: '+plan.omitted.join(', ')+'; explicitly opt in to the partial clock experiment');
   const bitmaps=[previewBitmap(data,plan),data.slice(plan.blocks[0].offset,plan.blocks[0].end)];
   const ids=new Map();
@@ -428,13 +430,42 @@ function inspectConversionInput(bytes){
   const data=decodeLegacyDial(bytes),{blocks,...plan}=parseLegacyClock(data);
   return {...plan,resources:blocks.length};
 }
-function convertWatchBinary(bytes,reference,options={}){
-  const data=decodeLegacyDial(bytes),{dial,report}=compileDigitalClock(data,reference===null?null:reference.dial,options),source=encodeRawReference(dial,reference===null?fromHex(BASE_SOURCE_HEADER):reference.source);
+function finishConversion({dial,report},referenceSource){
+  const source=encodeRawReference(dial,referenceSource);
   const b=scanDial(dial)[0],rgba=new Uint8ClampedArray(b.end-b.start);
   for(let i=0;i<rgba.length;i+=4){rgba[i]=dial[b.start+i+2];rgba[i+1]=dial[b.start+i+1];rgba[i+2]=dial[b.start+i];rgba[i+3]=dial[b.start+i+3];}
   return {source,preview:{name:'Converted clock preview',width:b.width,height:b.height,rgba},report:{...report,bytes:source.length,decodedMatchesDial:true}};
 }
 
-return {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary};
+function convertWatchBinary(bytes,reference,options={}){
+  return finishConversion(compileDigitalClock(decodeLegacyDial(bytes),reference===null?null:reference.dial,options),reference===null?fromHex(BASE_SOURCE_HEADER):reference.source);
 }
-export const {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary}=createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip});
+// Direct Studio input, with no fabricated legacy descriptor or intermediate
+// file. The same native writer/preview/round-trip checks serve both paths.
+function compileStudioAnalog({background,hands}){
+  const validImage=(a)=>a&&Number.isInteger(a.width)&&Number.isInteger(a.height)&&a.width>=1&&a.height>=1&&a.width<=454&&a.height<=454&&!(a.width===390&&a.height===390)&&(a.rgba instanceof Uint8Array||a.rgba instanceof Uint8ClampedArray)&&a.rgba.length===a.width*a.height*4;
+  if(!validImage(background)||background.width!==454||background.height!==454)throw Error('Studio background must be 454 × 454 RGBA');
+  if(!Array.isArray(hands)||hands.length<2||hands.length>3||hands[0]?.kind!=='hour'||hands[1]?.kind!=='minute'||(hands.length===3&&hands[2]?.kind!=='second'))throw Error('Required hand order: hour, minute, optional second');
+  function pack(a){
+    if(!validImage(a))throw Error('Invalid Studio bitmap');
+    const pixels=new Uint8Array(a.rgba.length);
+    for(let i=0;i<pixels.length;i+=4){pixels[i]=a.rgba[i+2];pixels[i+1]=a.rgba[i+1];pixels[i+2]=a.rgba[i];pixels[i+3]=a.rgba[i+3];}
+    return bitmap(a.width,a.height,pixels);
+  }
+  if(background.rgba.some((v,i)=>i%4===3&&v!==255))throw Error('Studio background must be opaque');
+  const resources=[pack(background)],pointers=[];
+  for(const [i,h] of hands.entries()){
+    if(!validImage(h)||![h.x,h.y,h.px,h.py].every(Number.isInteger)||h.x<=0||h.x>=454||h.y<=0||h.y>=454||h.px<0||h.px>=h.width||h.py<0||h.py>=h.height)throw Error('Invalid Studio '+h.kind+' pointer geometry');
+    resources.push(pack(h));pointers.push({kind:h.kind,index:i+1,x:h.x,y:h.y,px:h.px,py:h.py});
+  }
+  const data=join(resources),blocks=scanDial(data);
+  if(blocks.length!==resources.length||blocks[0].offset!==0||blocks.at(-1).end!==data.length)throw Error('Studio bitmap stream mismatch');
+  const plan={resolution:454,background:0,pairs:[],hands:pointers,metrics:[],dates:[],progress:[],separator:null,omitted:[],blocks};
+  const result=finishConversion(compilePlan(data,plan,null),fromHex(BASE_SOURCE_HEADER));
+  if(result.source.length>2*1024*1024)throw Error('Compiled Studio BIN exceeds 2 MiB transfer limit');
+  return {...result,report:{...result.report,sourceModel:'ChronoCraft Studio',targetModel:'GTR 2e'}};
+}
+
+return {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog};
+}
+export const {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog}=createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip});

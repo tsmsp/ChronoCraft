@@ -21,9 +21,10 @@ export function App() {
       <div className="nav-label">TARGET DEVICE</div><div className="device"><strong>{connection?.name ?? 'Amazfit GTR 2 / 2e'}</strong><small>{connection?.information.model ? 'Reported model: ' + connection.information.model : 'Model not confirmed'}</small><small className="text-amber-300">{connection ? 'BLE: ' + connection.link_state + ' (last checked)' : 'No active session'} · {connection?.auth_state ?? 'not authenticated'}</small></div>
       <div className="runtime"><small>RUNTIME</small><strong>{runtime?.platform ?? 'Checking native runtime…'}</strong><small>{runtime?.version ?? '—'}</small>{error && <small>{error}</small>}</div>
     </aside>
-    <main><header className="header"><div><div className="eyebrow">{workspace==='studio'?'DESIGN WORKSPACE':'DEVICE WORKSPACE'}</div><h1>{workspace==='studio'?'Watchface Studio':'Watch library'}</h1></div><span className="version">v0.10 · watchface studio</span></header>
-      <div hidden={workspace!=='library'}><DevicePanel transport={runtime?.transport ?? 'Checking application runtime…'} onConnection={setConnection} /></div>
+    <main><header className="header"><div><div className="eyebrow">{workspace==='studio'?'DESIGN WORKSPACE':'DEVICE WORKSPACE'}</div><h1>{workspace==='studio'?'Watchface Studio':'Watch library'}</h1></div><span className="version">v0.11 · studio compiler</span></header>
+      <DevicePanel transport={runtime?.transport ?? 'Checking application runtime…'} onConnection={setConnection} libraryVisible={workspace==='library'}>
       {studioVisited&&<div hidden={workspace!=='studio'}><Studio active={workspace==='studio'}/></div>}
+      </DevicePanel>
       <footer>Local workspace · No cloud · Library and Studio</footer>
     </main>
   </div>;

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import type {ReactNode} from 'react';
+import {TransferContext} from './transfer-context';
 import { scanNearby, connectWatch, watchConnectionStatus, disconnectWatch, cancelBleOperation, inspectWatch, authenticateWatch, installWatchface } from '../../services/native-runtime';
 import type { ScanResult, ConnectionReport, TransferProgress } from '../../services/native-runtime';
 
@@ -7,7 +9,7 @@ import type { PreparedWatchface } from './prepare-control';
 import { addReceipt, readReceipts } from '../library/transfer-history.mjs';
 import type { TransferReceipt } from '../library/transfer-history.mjs';
 
-export function DevicePanel({ transport, onConnection }: { transport: string; onConnection: (report: ConnectionReport | null) => void }) {
+export function DevicePanel({ transport, onConnection, libraryVisible=true, children }: { transport: string; onConnection: (report: ConnectionReport | null) => void; libraryVisible?:boolean; children?:ReactNode }) {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -149,7 +151,8 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
       setSession(false); publish(null); setResult(null); setSelected(null);
     });
   }
-  return <><section className="device-panel device-discovery compact-device">
+  const transfer={canInstall,installReason,deviceBusy:!!busy,transferring:busy==='Installing watch face…',progress,transferName,transferError,installed,cancelRequested,onCancel:cancel,onInstall:install};
+  return <TransferContext.Provider value={transfer}><div hidden={!libraryVisible}><section className="device-panel device-discovery compact-device">
     <div className="section-top"><div><h2>Device connection</h2><p>{transport}</p></div><button className="primary" disabled={!!busy || session} onClick={() => void scan()}>Scan for watches</button></div>
     <p>Connect only to your own watch. Keep it nearby; if the phone holds the connection, temporarily turn Bluetooth off in iPhone Settings and try again. Do not unpair or reset the watch.</p>
     <div className="link-status" role="status"><span className={'link-dot ' + (busy ? 'pending' : statusWarning ? 'unknown' : report?.link_state === 'connected' ? 'online' : report?.link_state === 'disconnected' ? 'offline' : 'unknown')} />
@@ -186,5 +189,5 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     </div>}
   </section>
   <WatchLibrary deviceId={selected} deviceName={report?.name ?? 'Amazfit GTR 2e'} authenticated={!statusWarning && report?.link_state==='connected' && report.auth_state==='authenticated'} receipts={receipts} historyWarning={historyWarning} onRefresh={refresh} canInstall={canInstall} installReason={installReason} deviceBusy={!!busy} transferring={busy === 'Installing watch face…'} progress={progress} transferName={transferName} transferError={transferError} installed={installed} cancelRequested={cancelRequested} onCancel={cancel} onInstall={install} />
-  </>;
+  </div>{children}</TransferContext.Provider>;
 }
