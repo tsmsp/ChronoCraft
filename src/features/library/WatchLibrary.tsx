@@ -5,6 +5,24 @@ import { convertTemplateFile, planTemplateConversion } from '../../services/temp
 import { prepareControlFile } from '../device/prepare-control';
 import type { PreparedWatchface } from '../device/prepare-control';
 import type { TransferProgress } from '../../services/native-runtime';
+import { WatchManager } from './WatchManager';
+import type { TransferReceipt } from './transfer-history.mjs';
+
+// Small local thumbnail for transfer history; never a watch-side image.
+async function receiptThumbnail(url:string|null):Promise<string|null>{
+ if(!url)return null;
+ try{
+   const img=new Image();img.src=url;await img.decode();
+   const canvas=document.createElement('canvas');canvas.width=120;canvas.height=120;
+   const ctx=canvas.getContext('2d');if(!ctx)return null;
+   ctx.fillStyle='#111';ctx.fillRect(0,0,120,120);
+   const scale=Math.min(120/img.naturalWidth,120/img.naturalHeight);
+   const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+   ctx.drawImage(img,(120-w)/2,(120-h)/2,w,h);
+   const result=canvas.toDataURL('image/jpeg',0.8);
+   return result.length<=48000&&result.startsWith('data:image/jpeg;base64,')?result:null;
+ }catch{return null;}
+}
 
 // Keep raw engine diagnostics, but describe well-known legacy groups in the UI.
 const describeOmission = (value: string) => {
@@ -22,6 +40,12 @@ const labels = {
 } as const;
 
 interface TransferProps {
+  deviceId:string|null;
+  deviceName:string;
+  authenticated:boolean;
+  receipts:TransferReceipt[];
+  historyWarning:string;
+  onRefresh:()=>Promise<void>;
   canInstall: boolean;
   installReason: string;
   deviceBusy: boolean;
@@ -32,11 +56,12 @@ interface TransferProps {
   installed: boolean;
   cancelRequested: boolean;
   onCancel: () => Promise<void>;
-  onInstall: (prepared: PreparedWatchface, filename: string) => Promise<void>;
+  onInstall: (prepared: PreparedWatchface, filename: string, thumbnail:string|null) => Promise<void>;
 }
 
 function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall}: Pick<TransferProps,'canInstall'|'installReason'|'deviceBusy'|'onInstall'> & {face: WatchFace}) {
   const [prepared, setPrepared] = useState<PreparedWatchface | null>(null);
+  const [thumbnail,setThumbnail]=useState<string|null>(null);
   const [converted, setConverted] = useState<{url:string; omitted:string[]; preserved:string[]} | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -51,7 +76,9 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
     pending.current = true; setPreparing(true); setError(''); setPrepared(null); setConverted(null); setConfirmed(false);
     try {
       if (native) {
-        setPrepared(await prepareControlFile(new File([new Uint8Array(face.original)],face.filename)));
+        const candidate=await prepareControlFile(new File([new Uint8Array(face.original)],face.filename));
+        setThumbnail(await receiptThumbnail(face.previewUrl));
+        setPrepared(candidate);
       } else {
         const plan = await planTemplateConversion(face.filename,face.original);
         if (plan.omitted.length && !allowPartial) {
@@ -62,6 +89,7 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
         const preview = await previewAsset(result.preview);
         const candidate = await prepareControlFile(new File([new Uint8Array(result.source)],'converted-gtr2.bin'));
         setConverted({url:preview,omitted:result.report.omitted,preserved:result.report.converted});
+        setThumbnail(await receiptThumbnail(preview));
         setPrepared(candidate);
       }
     } catch (e) { setError(String(e)); }
@@ -83,7 +111,7 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
       <p className="auth-confirmed" role="status">File ready — format and SHA-256 checked.</p>
       <p>{Math.ceil(prepared.bytes.length/1024)} KB · {prepared.kind === 'control' ? 'Original reference' : 'Experimental candidate'}</p>
       <label className="partial-opt"><input type="checkbox" checked={confirmed} disabled={deviceBusy} onChange={e=>setConfirmed(e.target.checked)}/> I confirm this is intended for GTR 2/2e and accept experimental installation.</label>
-      <button className="primary action-wide" disabled={!confirmed || !canInstall || deviceBusy} onClick={()=>{if(!confirmed || !canInstall || deviceBusy)return;setConfirmed(false);void onInstall(prepared,face.filename);}}>Install on Watch</button>
+      <button className="primary action-wide" disabled={!confirmed || !canInstall || deviceBusy} onClick={()=>{if(!confirmed || !canInstall || deviceBusy)return;setConfirmed(false);void onInstall(prepared,face.filename,thumbnail);}}>Install on Watch</button>
       {!canInstall && <p>{installReason}</p>}
     </>}
   </div>;
@@ -91,6 +119,7 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
 
 export function WatchLibrary(transfer: TransferProps) {
   const [items, setItems] = useState<WatchFace[]>([]);
+  const [tab,setTab]=useState<'local'|'watch'>('local');
   const [selected, setSelected] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -114,7 +143,7 @@ export function WatchLibrary(transfer: TransferProps) {
 
   return <section className="library unified-library">
     <div className="section-top"><div><h2>Watch faces</h2><p>Import once. Select a design to prepare, convert or install it.</p></div>
-      <button className="primary" disabled={busy || locked} onClick={() => input.current?.click()}>{busy ? 'Importing…' : 'Import ZIP / BIN / ZAB'}</button>
+      <button className="primary" hidden={tab==='watch'} disabled={busy || locked} onClick={() => input.current?.click()}>{busy ? 'Importing…' : 'Import ZIP / BIN / ZAB'}</button>
       <input ref={input} type="file" multiple accept=".zip,.bin,.zab" hidden onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';void importFiles(files);}}/>
     </div>
     {(transfer.transferName || transfer.transferError) && <div className="transfer-summary" role="status">
@@ -124,6 +153,8 @@ export function WatchLibrary(transfer: TransferProps) {
       {transfer.transferError && <p className="diagnostic" role="alert">{transfer.transferError}</p>}
       {transfer.installed && <p>Check the actual design on the physical watch.</p>}
     </div>}
+    <div className="watch-tabs" role="group" aria-label="Watch face library view"><button className={tab==='local'?'primary':'secondary'} aria-pressed={tab==='local'} disabled={locked} onClick={()=>setTab('local')}>Local Library</button><button className={tab==='watch'?'primary':'secondary'} aria-pressed={tab==='watch'} disabled={locked} onClick={()=>setTab('watch')}>On My Watch</button></div>
+    {tab==='watch'?<WatchManager deviceId={transfer.deviceId} deviceName={transfer.deviceName} authenticated={transfer.authenticated} receipts={transfer.receipts} storageWarning={transfer.historyWarning} busy={transfer.deviceBusy} onRefresh={transfer.onRefresh}/>:<>
     <div className="conversion-actions"><label>Target: Amazfit GTR 2e · <select disabled={locked} value={filter} onChange={e=>{setFilter(e.target.value);setSelected(null);}}><option value="all">All templates ({items.length})</option><option value="native">Native candidates</option><option value="conversion">Requires conversion</option><option value="unknown">Unknown / other</option></select></label></div>
     <div className="library-grid">
       <div className="collection" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void importFiles(Array.from(e.dataTransfer.files));}}>
@@ -151,5 +182,6 @@ export function WatchLibrary(transfer: TransferProps) {
       </aside>
     </div>
     {warnings.length>0 && <details className="warnings"><summary>{warnings.length} import notice(s)</summary><ul>{warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></details>}
+    </>}
   </section>;
 }

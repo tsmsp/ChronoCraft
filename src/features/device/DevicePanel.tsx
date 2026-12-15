@@ -4,6 +4,8 @@ import type { ScanResult, ConnectionReport, TransferProgress } from '../../servi
 
 import { WatchLibrary } from '../library/WatchLibrary';
 import type { PreparedWatchface } from './prepare-control';
+import { addReceipt, readReceipts } from '../library/transfer-history.mjs';
+import type { TransferReceipt } from '../library/transfer-history.mjs';
 
 export function DevicePanel({ transport, onConnection }: { transport: string; onConnection: (report: ConnectionReport | null) => void }) {
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -21,6 +23,12 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   const [transferError, setTransferError] = useState('');
   const [cancelRequested, setCancelRequested] = useState(false);
   const [statusWarning, setStatusWarning] = useState('');
+  const [receipts,setReceipts]=useState<TransferReceipt[]>([]);
+  const [historyWarning,setHistoryWarning]=useState('');
+  useEffect(()=>{
+    try {setReceipts(readReceipts(window.localStorage));}
+    catch {setHistoryWarning('Local transfer history could not be loaded.');}
+  },[]);
   const device = result?.devices.find(d => d.id === selected);
   function publish(value: ConnectionReport | null) { setReport(value); onConnection(value); }
   // One status request at a time, only while the session is idle.
@@ -111,13 +119,18 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
   }
   const canInstall = !busy && !statusWarning && report?.name.toLowerCase() === 'amazfit gtr 2e' && report.link_state === 'connected' && report.auth_state === 'authenticated' && !report.transfer_attempted;
   const installReason = report?.transfer_attempted ? 'Reconnect before another transfer.' : !canInstall ? 'Connect and authenticate your GTR 2e.' : '';
-  async function install(prepared: PreparedWatchface, filename: string) {
-    if (lock.current || !canInstall) { setTransferError('The authenticated session is not ready. Check device status.'); return; }
+  async function install(prepared: PreparedWatchface, filename: string, thumbnail: string | null) {
+    if (lock.current || !canInstall || !selected) { setTransferError('The authenticated session is not ready. Check device status.'); return; }
+    const deviceId=selected;
     return operation('Installing watch face…', async () => {
       setTransferName(filename); setTransferError(''); setProgress(null); setInstalled(false);
       try {
         publish(await installWatchface(prepared.bytes, prepared.sha256, setProgress));
         setInstalled(true);
+        try {
+          setReceipts(addReceipt(window.localStorage,{deviceId,filename:filename.slice(0,300),sha256:prepared.sha256,bytes:prepared.bytes.length,at:new Date().toISOString(),thumbnail}));
+          setHistoryWarning('');
+        } catch {setHistoryWarning('Transfer acknowledged, but local history could not be saved.');}
       } catch (e) {
         setTransferError(String(e));
         try { publish(await watchConnectionStatus()); } catch { publish(null); }
@@ -172,6 +185,6 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
       <details><summary>GATT services and characteristic properties (cached)</summary>{report.services.map(service => <div className="gatt-service" key={service.uuid}><strong>{service.uuid}</strong>{service.characteristics.map(characteristic => <p key={characteristic.uuid}>{characteristic.uuid} · {characteristic.properties}</p>)}</div>)}</details></details>
     </div>}
   </section>
-  <WatchLibrary canInstall={canInstall} installReason={installReason} deviceBusy={!!busy} transferring={busy === 'Installing watch face…'} progress={progress} transferName={transferName} transferError={transferError} installed={installed} cancelRequested={cancelRequested} onCancel={cancel} onInstall={install} />
+  <WatchLibrary deviceId={selected} deviceName={report?.name ?? 'Amazfit GTR 2e'} authenticated={!statusWarning && report?.link_state==='connected' && report.auth_state==='authenticated'} receipts={receipts} historyWarning={historyWarning} onRefresh={refresh} canInstall={canInstall} installReason={installReason} deviceBusy={!!busy} transferring={busy === 'Installing watch face…'} progress={progress} transferName={transferName} transferError={transferError} installed={installed} cancelRequested={cancelRequested} onCancel={cancel} onInstall={install} />
   </>;
 }

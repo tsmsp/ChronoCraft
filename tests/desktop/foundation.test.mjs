@@ -79,7 +79,7 @@ test('authentication is explicit, existing-key only, and separate from transfer'
  assert.match(auth, /\[0x82, 0x00, 0x02, 0x01, 0x00\]/);
  assert.match(panel, /type="password"/);
  assert.match(panel, /keyInput.current.value = ''/);
- assert.doesNotMatch(panel, /localStorage|sessionStorage/);
+ assert.doesNotMatch(panel, /(?:localStorage|sessionStorage)\.setItem/);
 });
 
 test('native watch transfer validates format and integrity before BLE', async () => {
@@ -118,7 +118,7 @@ test('one library file input, no separate install or reference picker', async()=
  assert.doesNotMatch(library, /<ConversionPanel/);
  assert.doesNotMatch(library, /reference = items.find/);
  assert.match(library, /convertTemplateFile\(face.filename,face.original,allowPartial\)/);
- assert.match(library, /onInstall\(prepared,face.filename\)/);
+ assert.match(library, /onInstall\(prepared,face.filename,thumbnail\)/);
  assert.match(device, /installWatchface\(prepared.bytes, prepared.sha256/);
 });
 
@@ -130,4 +130,15 @@ test('auth key remains mounted before connecting and failed connection reconcile
  assert.match(panel,/setSession\(actual !== null\); publish\(actual\)/);
  assert.match(panel,/if \(!actual\) \{ setResult\(null\); setSelected\(null\); \}/);
  assert.match(panel,/Paste Auth Key here/);
+});
+
+test('watch manager distinguishes transfer receipts from live inventory',async()=>{
+ const panel=await read('src/features/device/DevicePanel.tsx');
+ const manager=await read('src/features/library/WatchManager.tsx');
+ const library=await read('src/features/library/WatchLibrary.tsx');
+ assert.ok(panel.indexOf('publish(await installWatchface')<panel.indexOf('setReceipts(addReceipt'));
+ assert.match(manager,/Device inventory — not available yet/);
+ assert.match(manager,/Current presence unknown/);
+ assert.match(library,/On My Watch/);
+ assert.doesNotMatch(manager,/invoke\(|\.write\(/);
 });
