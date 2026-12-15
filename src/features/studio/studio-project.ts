@@ -6,7 +6,7 @@ import type {Asset,Binding,DesignRecipe,DigitalRecipe,Layer,Point,Project,Projec
 
 export const SAMPLE:Simulation={hour:10,minute:8,second:32,battery:68,stepsGoalPercent:62,steps:6200,heartRate:72,date:'2026-12-03'};
 export const MAX_PROJECT_BYTES=36*1024*1024;
-export const newId=()=>crypto.randomUUID();
+export const newId=():string=>crypto.randomUUID();
 const center:Point={x:227,y:227};
 export function designDefaults(kind:DesignRecipe['kind']):DesignRecipe {
  return normalizeRecipe({kind,finish:'sunburst',base:'#263b44',accent:'#c4c9c8',size:160,length:150,width:17,ticks:60,shape:'dauphine',numbers:kind==='dial',lightAngle:35,lightIntensity:70,textureStrength:40,bevel:60});
@@ -14,12 +14,12 @@ export function designDefaults(kind:DesignRecipe['kind']):DesignRecipe {
 function assetFromCanvas(canvas:HTMLCanvasElement):Asset {
  return {url:canvas.toDataURL('image/png'),width:canvas.width,height:canvas.height};
 }
-export function designLayer(recipe:DesignRecipe,name:string,source:Binding='static',at:Point=center,id=newId()):Layer{
+export function designLayer(recipe:DesignRecipe,name:string,source:Binding='static',at:Point=center,id:string=newId()):Layer{
  const canvas=document.createElement('canvas');
  const r=normalizeRecipe(recipe),g=drawRecipe(canvas,r);
  return {...assetFromCanvas(canvas),id,name,source,center:{...at},pivot:g.pivot,visible:true,recipe:r};
 }
-export function digitalLayer(recipe:DigitalRecipe,name:string,at:Point=center,id=newId()):Layer{
+export function digitalLayer(recipe:DigitalRecipe,name:string,at:Point=center,id:string=newId()):Layer{
  const canvas=document.createElement('canvas'),r=normalizeDigital(recipe),g=drawDigital(canvas,r,SAMPLE);
  return {...assetFromCanvas(canvas),id,name,source:'static',center:{...at},pivot:g.pivot,visible:true,digital:r};
 }
