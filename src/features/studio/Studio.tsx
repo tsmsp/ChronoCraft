@@ -29,11 +29,11 @@ function DigitalCanvas({recipe,simulation}:{recipe:DigitalRecipe;simulation:Simu
 function LayerGraphic({layer,simulation}:{layer:Layer;simulation:Simulation}){
  return layer.digital?<DigitalCanvas recipe={layer.digital} simulation={simulation}/>:<img className="studio-rendered-asset" src={layer.url} alt="" draggable={false}/>;
 }
-function RecipeInspector({layer,onReplace,disabled}:{layer:Layer;onReplace:(l:Layer)=>void;disabled:boolean}){
+function RecipeInspector({layer,onReplace,disabled}:{layer:Layer;onReplace:(l:()=>Layer)=>void;disabled:boolean}){
  const r=layer.recipe;
  const d=layer.digital;
  if(r){
-  const update=(patch:Partial<DesignRecipe>)=>onReplace(editDesign(layer,{...r,...patch}));
+  const update=(patch:Partial<DesignRecipe>)=>onReplace(()=>editDesign(layer,{...r,...patch}));
   return <fieldset disabled={disabled} className="studio-recipe"><legend>Material & design</legend>
    <Field label="Finish"><select value={r.finish} onChange={e=>update({finish:e.target.value as Material})}>{materials.map(m=><option key={m}>{m}</option>)}</select></Field>
    <div className="studio-pair"><Field label="Base color"><input type="color" value={r.base} onChange={e=>update({base:e.target.value})}/></Field><Field label="Accent"><input type="color" value={r.accent} onChange={e=>update({accent:e.target.value})}/></Field></div>
@@ -49,7 +49,7 @@ function RecipeInspector({layer,onReplace,disabled}:{layer:Layer;onReplace:(l:La
   </fieldset>;
  }
  if(d){
-  const update=(patch:Partial<DigitalRecipe>)=>onReplace(editDigital(layer,{...d,...patch}));
+  const update=(patch:Partial<DigitalRecipe>)=>onReplace(()=>editDigital(layer,{...d,...patch}));
   return <fieldset disabled={disabled} className="studio-recipe"><legend>Digital component</legend>
    <Field label="Type"><select value={d.kind} onChange={e=>update({kind:e.target.value as DigitalKind})}>{digitalKinds.map(k=><option key={k} value={k}>{k.replaceAll('-',' ')}</option>)}</select></Field>
    <Field label="Theme"><select value={d.theme} onChange={e=>{const t=digitalDefaults(e.target.value as Theme);update({theme:t.theme,style:t.style,foreground:t.foreground,background:t.background,inactive:t.inactive,border:t.border});}}>{themes.map(t=><option key={t}>{t}</option>)}</select></Field>
@@ -69,7 +69,7 @@ function RecipeInspector({layer,onReplace,disabled}:{layer:Layer;onReplace:(l:La
 interface Drag {id:string;pointer:number;x:number;y:number;center:Point;project:Project;scale:number;changed:boolean}
 export function Studio({active}:{active:boolean}){
  const [project,setProject]=useState(()=>makeProject('analog'));
- const [saved,setSaved]=useState<Project|null>(project);
+ const [saved,setSaved]=useState<Project|null>(null);
  const [selected,setSelected]=useState<string|null>(()=>project.layers.at(-1)?.id??null);
  const [past,setPast]=useState<Project[]>([]);
  const [future,setFuture]=useState<Project[]>([]);
@@ -104,8 +104,7 @@ export function Studio({active}:{active:boolean}){
  function edit(action:LayerAction,id=selected){try{commit(editLayers(project,action),id);}catch(e){setMessage(String(e));}}
  function replace(next:Layer){edit({type:'replace',id:next.id,layer:next});}
  function add(layerFactory:()=>Layer){try{const l=layerFactory();edit({type:'add',layer:l},l.id);}catch(e){setMessage(String(e));}}
- function updateRecipe(next:Layer){replace(next);}
- function safeRecipe(next:Layer){try{updateRecipe(next);}catch(e){setMessage(String(e));}}
+ function safeRecipe(build:()=>Layer){try{replace(build());}catch(e){setMessage(String(e));}}
  function undo(){if(!past.length||busy||dragging.current)return;const p=past[past.length-1];setFuture(h=>[project,...h].slice(0,historyLimit));setPast(h=>h.slice(0,-1));setProject(p);selectValid(p);setMessage('Undo');}
  function redo(){if(!future.length||busy||dragging.current)return;const p=future[0];setPast(h=>[...h,project].slice(-historyLimit));setFuture(h=>h.slice(1));setProject(p);selectValid(p);setMessage('Redo');}
  function load(p:Project,fromFile:boolean){setProject(p);setSaved(fromFile?p:null);setSelected(p.layers.at(-1)?.id??null);setPast([]);setFuture([]);setMessage(fromFile?'Project opened':'New project created');}
@@ -120,7 +119,7 @@ export function Studio({active}:{active:boolean}){
    else{const l=imageLayer(data,file.name.replace(/\.[^.]+$/,''));commit(editLayers(project,{type:'add',layer:l}),l.id);}
   });
  }
- function save(){void runIO(async()=>{const snapshot=project;if(await saveStudioProject(snapshot)){setSaved(snapshot);setMessage('Project saved.');}else setMessage('Save canceled.');});}
+ function save(){void runIO(async()=>{const snapshot=project;if(await saveStudioProject(snapshot)){setSaved(snapshot);setMessage('Project saved as a new file.');}else setMessage('Save canceled.');});}
  function startDrag(e:ReactPointerEvent<HTMLDivElement>,l:Layer){
   if(busy||pending||e.button!==0||!stage.current)return;
   e.preventDefault();e.stopPropagation();setSelected(l.id);
@@ -147,7 +146,7 @@ export function Studio({active}:{active:boolean}){
  return <section className="studio">
   <div className="studio-toolbar">
    <div className="studio-project-title"><label htmlFor="studio-name">PROJECT</label><input id="studio-name" value={project.name} maxLength={100} disabled={busy} onChange={e=>commit({...project,name:e.target.value})}/><small>{dirty?'Unsaved changes':'Ready'} · GTR 2e · 454 × 454</small></div>
-   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select><button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project'}</button></div>
+   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select><button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project as…'}</button></div>
    <input hidden ref={openInput} type="file" accept=".json,application/json" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';open(f);}}/>
    <input hidden ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,false);}}/>
    <input hidden ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,true);}}/>
@@ -170,7 +169,7 @@ export function Studio({active}:{active:boolean}){
    </aside>
    <div className="studio-center">
     <div className="studio-canvas-tools"><div className="studio-mini-actions"><button className="secondary" disabled={!past.length||busy} onClick={undo}>Undo</button><button className="secondary" disabled={!future.length||busy} onClick={redo}>Redo</button></div><div className="studio-mini-actions"><label><input type="checkbox" checked={guides} onChange={e=>setGuides(e.target.checked)}/> Guides</label><label><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/> Snap</label><select aria-label="Preview zoom" value={zoom} onChange={e=>setZoom(Number(e.target.value))}>{[60,80,100,125,150].map(z=><option key={z} value={z}>{z}%</option>)}</select></div></div>
-    <div className="studio-stage-scroll"><div className="studio-stage-holder" style={{width:(454*zoom/100)+'px'}}><div className="studio-stage" ref={stage} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={()=>{dragging.current=null;}} onPointerDown={()=>setSelected(null)}>
+    <div className="studio-stage-scroll"><div className="studio-stage-holder" style={{width:(454*zoom/100)+'px',maxWidth:zoom<=100?'100%':'none'}}><div className="studio-stage" ref={stage} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={()=>{dragging.current=null;}} onPointerDown={()=>setSelected(null)}>
      <img className="studio-background" src={project.background.url} alt="" draggable={false}/>
      {project.layers.filter(l=>l.visible).map(l=><div key={l.id} className={'studio-canvas-layer'+(selected===l.id?' selected':'')} onPointerDown={e=>startDrag(e,l)}
       style={{left:(l.center.x-l.pivot.x)/454*100+'%',top:(l.center.y-l.pivot.y)/454*100+'%',width:l.width/454*100+'%',height:l.height/454*100+'%',transformOrigin:l.pivot.x/l.width*100+'% '+l.pivot.y/l.height*100+'%',transform:'rotate('+(l.source==='static'?0:angleFor(l.source,simulation))+'deg)'}}>
