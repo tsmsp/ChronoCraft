@@ -2,7 +2,8 @@
 import {validateProject,editLayers} from '../../../tools/layer_model.mjs';
 import {normalizeRecipe,drawRecipe} from '../../../tools/design_engine.mjs';
 import {digitalDefaults,digitalPreset,drawDigital,normalizeDigital} from '../../../tools/digital_engine.mjs';
-import type {Asset,Binding,DesignRecipe,DigitalRecipe,Layer,Point,Project,ProjectKind,Simulation} from './studio-types';
+import {drawDigitalFace} from '../../../tools/digital_face_design.mjs';
+import type {Asset,Binding,DesignRecipe,DigitalRecipe,DigitalPresetName,Layer,Point,Project,ProjectKind,Simulation} from './studio-types';
 
 export const SAMPLE:Simulation={hour:10,minute:8,second:32,battery:68,stepsGoalPercent:62,steps:6200,heartRate:72,date:'2026-12-03'};
 export const MAX_PROJECT_BYTES=36*1024*1024;
@@ -28,7 +29,7 @@ export function blankBackground():Asset{
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
  ctx.fillStyle='#10141a';ctx.fillRect(0,0,454,454);return assetFromCanvas(canvas);
 }
-export function makeProject(kind:ProjectKind):Project{
+export function makeProject(kind:ProjectKind,preset:DigitalPresetName='databank'):Project{
  const background=blankBackground();
  let p:Project={format:'chronocraft-studio-v2',name:kind==='blank'?'Untitled watch face':kind[0].toUpperCase()+kind.slice(1)+' watch face',canvas:{width:454,height:454},background,layers:[]};
  const add=(layer:Layer)=>{p=editLayers(p,{type:'add',layer});};
@@ -36,7 +37,12 @@ export function makeProject(kind:ProjectKind):Project{
    add(designLayer({...designDefaults('dial'),base:'#20323a',accent:'#d8d1b9'},'Sunburst dial'));
  }
  if(kind==='digital'||kind==='hybrid'){
-   for(const item of digitalPreset(kind==='hybrid'?'hybrid':'retro').components)add(digitalLayer(item.recipe,item.name,item.center));
+   const selected=digitalPreset(kind==='hybrid'?'hybrid':preset);
+   if(kind==='digital'){
+     const shell=document.createElement('canvas');drawDigitalFace(shell,preset);
+     p={...p,name:selected.title};add(imageLayer(assetFromCanvas(shell),'Instrument case · LCD and bezel'));
+   }
+   for(const item of selected.components)add(digitalLayer(item.recipe,item.name,item.center));
  }
  if(kind==='analog'||kind==='hybrid'){
    add(designLayer({...designDefaults('hand'),finish:'steel',base:'#c2c4c7',accent:'#eae5d6',length:123,width:22},'Hour hand','hour'));
