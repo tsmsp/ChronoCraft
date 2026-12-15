@@ -7,7 +7,7 @@ import {previewAsset} from '../../services/watch-import';
 import {drawDigital,drawSegments} from '../../../tools/digital_engine.mjs';
 import {SAMPLE} from './studio-project';
 import type {Asset,Project,Layer,DigitalRecipe} from './studio-types';
-export interface CompiledStudio {prepared:PreparedWatchface;preview:string;thumbnail:string|null;filename:string;hidden:string[];preserved:string[]}
+export interface CompiledStudio {prepared:PreparedWatchface;preview:string;thumbnail:string|null;filename:string;hidden:string[];preserved:string[];warnings:string[]}
 async function decode(a:Asset):Promise<HTMLImageElement>{
  const img=new Image();img.src=a.url;await img.decode();
  if(img.naturalWidth!==a.width||img.naturalHeight!==a.height)throw Error('Studio bitmap dimensions do not match project.');
@@ -101,9 +101,14 @@ export async function compileProject(project:Project):Promise<CompiledStudio>{
  const {ctx}=canvas(454,454);ctx.fillStyle='#000000';ctx.fillRect(0,0,454,454);
  ctx.drawImage(await decode(p.background),0,0);
  const staticIds=new Set(p.staticLayers.map(l=>l.id)),dynamicIds=new Set(p.dynamicLayers.map(l=>l.id));
+ const replacements=new Set(p.replacements);
  const fields:StudioNativeField[]=[];
  for(const l of project.layers){
-  if(staticIds.has(l.id))ctx.drawImage(await decode(l),l.center.x-l.pivot.x,l.center.y-l.pivot.y);
+  if(replacements.has(l.id)){
+   const badge=document.createElement('canvas');
+   drawDigital(badge,{...l.digital!,text:'24H'},SAMPLE);
+   ctx.drawImage(badge,l.center.x-l.pivot.x,l.center.y-l.pivot.y);
+  }else if(staticIds.has(l.id))ctx.drawImage(await decode(l),l.center.x-l.pivot.x,l.center.y-l.pivot.y);
   else if(dynamicIds.has(l.id))fields.push(...nativeFields(l,ctx));
  }
  const background={width:454,height:454,rgba:ctx.getImageData(0,0,454,454).data};
@@ -114,5 +119,5 @@ export async function compileProject(project:Project):Promise<CompiledStudio>{
  // Reuse the same independent native candidate validation and SHA worker.
  const prepared=await prepareControlFile(new File([new Uint8Array(result.source)],filename));
  const preview=await previewAsset(result.preview);
- return {prepared,preview,thumbnail:await thumbnail(preview),filename,hidden:p.hidden,preserved:result.report.converted};
+ return {prepared,preview,thumbnail:await thumbnail(preview),filename,hidden:p.hidden,preserved:result.report.converted,warnings:p.warnings};
 }
