@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {compileStudioAnalog,compileStudioNative} from '../../tools/conversion_engine.mjs';
 import {planStudioAnalog,planStudio} from '../../tools/studio_compile_model.mjs';
 import {decodeUIHH,scanDial} from '../../tools/watch_importer.mjs';
-import {digitalDefaults} from '../../tools/digital_engine.mjs';
+import {digitalDefaults,digitalPreset} from '../../tools/digital_engine.mjs';
 import {readFile} from 'node:fs/promises';
 const pixel=(width,height,rgba=[15,26,37,255])=>{const data=new Uint8ClampedArray(width*height*4);for(let i=0;i<data.length;i+=4)data.set(rgba,i);return {width,height,rgba:data};};
 const hand=(kind,w,h,px,py)=>({...pixel(w,h,[230,190,80,255]),kind,x:227,y:227,px,py});
@@ -82,6 +82,21 @@ test('LCD panel and static labels no longer block compilation',()=>{
  const q=doc();
  q.layers=[{...layer('lcd'),width:24,digital:d},{...layer('clock'),width:24,digital:{...d,kind:'digital-time'}}];
  assert.equal(planStudio(q).dynamicLayers.length,1);
- q.layers.push({...layer('indicator'),width:24,digital:{...d,kind:'status-icon',text:'AM/PM'}});
- assert.throws(()=>planStudio(q),/AM\/PM/);
+ q.layers.push({...layer('indicator'),width:24,center:{x:40,y:200},digital:{...d,kind:'status-icon',text:'AM/PM'}});
+ const adjusted=planStudio(q);
+ assert.deepEqual(adjusted.replacements,['indicator']);
+ assert.match(adjusted.warnings[0],/24H/);
+ assert.equal(q.layers.at(-1).digital.text,'AM/PM');
+ q.layers[1].digital.clockFormat='12h';
+ assert.throws(()=>planStudio(q),/12-hour/);
+});
+
+test('all built-in digital presets pass native planning including legacy 24-hour AM/PM',()=>{
+ for(const name of ['retro','sport','databank','hybrid','led','minimal']){
+  const p=doc();p.layers=digitalPreset(name).components.map((c,i)=>({...layer(String(i)),name:c.name,width:c.recipe.width,height:c.recipe.height,center:c.center,pivot:{x:Math.floor(c.recipe.width/2),y:Math.floor(c.recipe.height/2)},digital:c.recipe}));
+  if(name==='hybrid')p.layers.push(...doc().layers.slice(1));
+  assert.equal(planStudio(p).warnings.length,0,name);
+  const badge=p.layers.find(l=>l.digital?.text==='24H');
+  if(badge){badge.digital.text='AM/PM';assert.deepEqual(planStudio(p).replacements,[badge.id],name);}
+ }
 });
