@@ -4,6 +4,7 @@ export interface ConversionPlan {
   background: number;
   pairs: { kind: 'hour'|'minute'|'second'; x: number; y: number; base: number; count: number; width: number; height: number; spacing: number }[];
   hands: {kind:'hour'|'minute'|'second';index:number;px:number;py:number;x:number;y:number;cover?:{index:number;x:number;y:number}}[];
+  metrics: {kind:'battery'|'steps'|'calories'|'pulse';type:number;base:number;count:number;width:number;height:number;x:number;y:number;spacing:number;alignment:number;maxWidth:number}[];
   separator: { x: number; y: number; base: number } | null;
   omitted: string[];
   resources: number;

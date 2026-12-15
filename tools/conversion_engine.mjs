@@ -61,6 +61,45 @@ function parseAnalog(group,blocks,omitted){
   for(const f of fs)if(![1,2,3].includes(f.tag)&&!hands.some(h=>h.cover&&{hour:5,minute:6,second:4}[h.kind]===f.tag))omitted.push('analog overlay field '+f.tag);
   return hands;
 }
+// Legacy Number bounding boxes and target System.Activity bitmap digits.
+// Only validated ten-glyph integer fields. Preserve unsupported subfields as omissions.
+const metricTypes={battery:1,steps:2,calories:3,pulse:4};
+const metricDigits={battery:3,steps:5,calories:4,pulse:3};
+function metricNumber(fs,blocks,kind){
+  exact(fs,[1,2,3,4,5,6,7,8]);
+  const left=number(fs,1),top=number(fs,2),right=number(fs,3),bottom=number(fs,4);
+  const align=number(fs,5),spacing=number(fs,6),base=number(fs,7),count=number(fs,8);
+  if(count!==10||base===0||base+10>blocks.length||spacing>64||left>=right||top>=bottom||right>454||bottom>454)throw Error('Unsupported numeric bounds/font');
+  const font=blocks.slice(base,base+10),w=font[0].width,h=font[0].height;
+  if(!font.every(b=>b.width===w&&b.height===h))throw Error('Variable-size number font');
+  const maxWidth=metricDigits[kind]*w+(metricDigits[kind]-1)*spacing;
+  const horizontal=align&14,vertical=align&112;
+  if(![0,2,4,8].includes(horizontal)||![0,16,32,64].includes(vertical)||(align&~126)||maxWidth>right-left+1||h>bottom-top+1)throw Error('Unsupported numeric alignment or width');
+  const alignment=horizontal===4?2:horizontal===8?1:0;
+  const x=alignment===2?right-maxWidth:alignment===1?Math.floor((left+right-maxWidth)/2):left;
+  const y=vertical===32?bottom-h:vertical===64?Math.floor((top+bottom-h)/2):top;
+  if(x<0||y<0||x+maxWidth>454||y+h>454)throw Error('Numeric field outside canvas');
+  return {kind,type:metricTypes[kind],base,count,width:w,height:h,x,y,spacing,alignment,maxWidth};
+}
+function parseMetrics(groups,blocks,omitted){
+  const metrics=[];
+  function read(groupTag,spec){
+    if(!groups.has(groupTag))return;
+    const fs=fields(groups.get(groupTag)),handled=new Set();
+    for(const [tag,kind,wrapped] of spec){
+      if(!fs.some(f=>f.tag===tag))continue;
+      try{
+        const outer=sub(fs,tag),value=wrapped?sub(outer,1):outer;
+        metrics.push(metricNumber(value,blocks,kind));handled.add(tag);
+        if(wrapped)for(const f of outer)if(f.tag!==1)omitted.push(kind+' formatting field '+f.tag);
+      }catch(error){omitted.push(kind+' digits ('+error.message+')');handled.add(tag);}
+    }
+    for(const f of fs)if(!handled.has(f.tag))omitted.push((groupTag===4?'activity':'battery')+' field '+f.tag);
+  }
+  read(4,[[2,'calories',false],[3,'pulse',false],[5,'steps',true]]);
+  read(9,[[1,'battery',false]]);
+  return metrics;
+}
 function parseLegacyClock(data){
   const blocks=scanDial(data),index=legacyIndex(data,blocks);
   if(!index||index.resolution!==454||data[16]!==40)throw Error('Only indexed GTR 47 mm / 454x454 legacy format is supported in this proof of concept');
@@ -79,8 +118,9 @@ function parseLegacyClock(data){
   if(cursor!==total||!groups.has(2)||(!groups.has(3)&&!groups.has(10)))throw Error('Legacy background or supported clock group missing');
   const bg=fields(groups.get(2)),background=sub(bg,1);exact(background,[1,2,3]);
   if(number(background,1)!==0||number(background,2)!==0||number(background,3)!==0)throw Error('Unsupported background mapping');
-  const omitted=[...groups.keys()].filter(k=>![2,3,10].includes(k)).map(k=>'legacy group '+k);
+  const omitted=[...groups.keys()].filter(k=>![2,3,4,9,10].includes(k)).map(k=>'legacy group '+k);
   for(const f of bg)if(![1,3].includes(f.tag))omitted.push('background field '+f.tag);
+  const metrics=parseMetrics(groups,blocks,omitted);
   const hands=groups.has(10)?parseAnalog(groups.get(10),blocks,omitted):[];
   const time=groups.has(3)?fields(groups.get(3)):[],pairs=[];
   for(const [tag,kind] of [[1,'hour'],[2,'minute'],[3,'second']]){
@@ -102,7 +142,7 @@ function parseLegacyClock(data){
     separator={x,y,base};
   }
   for(const f of time)if(![1,2,3,10].includes(f.tag))omitted.push('time field '+f.tag+(f.tag===4?' (AM/PM; output uses 24h)':''));
-  return {resolution:454,background:0,pairs,hands,separator,omitted,blocks};
+  return {resolution:454,background:0,pairs,hands,metrics,separator,omitted,blocks};
 }
 function bitmap(w,h,pixels){return join([Uint8Array.from([66,77,255,255]),le(w),le(h),le(32),le(24),le(1),pixels]);}
 function previewBitmap(data,plan){
@@ -118,6 +158,14 @@ function previewBitmap(data,plan){
     const a=b.start+(row*b.width+col)*4,j=((y+row)*454+x+col)*4,alpha=data[a+3];
     for(let k=0;k<3;k++)pixels[j+k]=Math.round((data[a+k]*alpha+pixels[j+k]*(255-alpha))/255);
   }}
+  // Fixed illustrative values only for the thumbnail, never encoded as
+  // constants in the watch face. Firmware System.Activity supplies live data.
+  for(const m of plan.metrics){
+    const digits=String({battery:68,steps:6200,calories:320,pulse:72}[m.kind]);
+    const width=digits.length*m.width+(digits.length-1)*m.spacing;
+    let x=m.x+(m.alignment===2?m.maxWidth-width:m.alignment===1?Math.floor((m.maxWidth-width)/2):0);
+    for(const digit of digits){draw(m.base+Number(digit),x,m.y);x+=m.width+m.spacing;}
+  }
   for(const p of plan.pairs){const value={hour:10,minute:8,second:32}[p.kind];draw(p.base+Math.floor(value/10),p.x,p.y);draw(p.base+value%10,p.x+p.width+p.spacing,p.y);}
   if(plan.separator)draw(plan.separator.base,plan.separator.x,plan.separator.y);
   // Render actual rotating bitmap pointers at sample time 10:08:32.
@@ -153,7 +201,7 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   function add(index){if(ids.has(index))return ids.get(index);const b=plan.blocks[index],rid=bitmaps.length+1;bitmaps.push(data.slice(b.offset,b.end));ids.set(index,rid);return rid;}
   // Preserve contiguous 0–9 sets even when different time pairs share a font.
   const sets=new Map();
-  for(const p of plan.pairs){if(!sets.has(p.base)){const rid=bitmaps.length+1;for(let i=0;i<10;i++){const b=plan.blocks[p.base+i];bitmaps.push(data.slice(b.offset,b.end));}sets.set(p.base,rid);}}
+  for(const p of [...plan.pairs,...plan.metrics]){if(!sets.has(p.base)){const rid=bitmaps.length+1;for(let i=0;i<10;i++){const b=plan.blocks[p.base+i];bitmaps.push(data.slice(b.offset,b.end));}sets.set(p.base,rid);}}
   const separator=plan.separator?msg(4,join([msg(1,join([num(1,plan.separator.x),num(2,plan.separator.y)])),num(2,add(plan.separator.base))])):null;
   const entries=plan.pairs.map(p=>{
     const lang=join([num(1,2),msg(2,join([num(1,sets.get(p.base)),num(2,10)]))]);
@@ -172,16 +220,25 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   });
   const bg=referenceDial===null?fromHex(BASE_BACKGROUND):referenceDial.slice(64,76);
   const time=join([...(entries.length?[msg(1,join(entries))]:[]),...(pointers.length?[msg(2,join(pointers))]:[])]);
-  const params=join([bg,time]);
-  const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)]))]);
+  // GTR2 root group 5 = System; System field 3 = repeated Activity.
+  // Activity type is the actual sensor selector, field 5 = digit descriptor.
+  const system=join(plan.metrics.map(m=>{
+    const lang=join([num(1,2),msg(2,join([num(1,sets.get(m.base)),num(2,10)]))]);
+    const image=join([num(1,m.x),num(2,m.y),msg(4,lang)]);
+    const text=join([msg(1,image),num(3,m.alignment),num(4,m.spacing),num(5,0)]);
+    const digit=join([num(2,1),msg(3,text)]);
+    return msg(3,join([num(1,m.type),msg(5,digit)]));
+  }));
+  const params=join([bg,time,system]);
+  const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)])),...(system.length?[msg(5,join([num(1,bg.length+time.length),num(2,system.length)]))]:[])]);
   const head=referenceDial===null?fromHex(BASE_DIAL_HEADER):referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
-  v.setUint32(36,Math.max(bg.length,time.length),true);v.setUint32(40,desc.length,true);
+  v.setUint32(36,Math.max(bg.length,time.length,system.length),true);v.setUint32(40,desc.length,true);
   const prefix=join([head,desc,params]),tableEnd=prefix.length+4*bitmaps.length,pad=(4-tableEnd%4)%4;
   let at=pad;const offsets=bitmaps.map(b=>{const offset=at;at+=b.length;return le(offset);});
   const dial=join([prefix,...offsets,new Uint8Array(pad).fill(255),...bitmaps]);
   const result=scanDial(dial);
   if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
-  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.flatMap(h=>['analog '+h.kind,...(h.cover?[h.kind+' center cover']:[])])],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
+  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.flatMap(h=>['analog '+h.kind,...(h.cover?[h.kind+' center cover']:[])]),...plan.metrics.map(m=>m.kind+' digits')],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
 }
 function encodeRawReference(dial,reference){
   if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');

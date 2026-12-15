@@ -40,7 +40,7 @@ test('built-in conversion still requires consent for omissions',()=>{
   const source=legacy(true);
   assert.throws(()=>convertWatchBinary(source,null),/omit/);
   const out=convertWatchBinary(source,null,{allowPartial:true});
-  assert.equal(out.report.omitted[0],'legacy group 4');
+  assert.equal(out.report.omitted[0],'activity field 1');
 });
 
 function analogLegacy({invalidPivot=false,extra=true,cover=false,badCover=false}={}){
@@ -63,7 +63,8 @@ test('analog group 10 works without digital group 3',()=>{
   assert.throws(()=>convertWatchBinary(input,null),/omit/);
   const output=convertWatchBinary(input,null,{allowPartial:true});
   assert.deepEqual(output.report.converted,['analog hour','analog minute','analog second']);
-  assert.deepEqual(output.report.omitted,['legacy group 9']);
+  assert.equal(output.report.omitted.length,1);
+  assert.equal(output.report.omitted[0].startsWith('battery digits ('),true);
   const blocks=scanDial(decodeUIHH(output.source));
   assert.deepEqual(blocks.map(b=>[b.width,b.height]),[[306,306],[454,454],[20,150],[16,205],[8,220]]);
   assert.equal(output.report.deviceValidated,false);
@@ -97,4 +98,47 @@ test('preview composites transparent hidden colors onto black without rewriting 
   const output=convertWatchBinary(input,null),dial=decodeUIHH(output.source),blocks=scanDial(dial);
   assert.deepEqual(Array.from(output.preview.rgba.subarray(0,4)),[0,0,0,255]);
   assert.deepEqual(Array.from(dial.subarray(blocks[1].start,blocks[1].start+4)),[255,100,50,0]);
+});
+
+function metricLegacy({bad=false}={}){
+ const images=[bitmap(454,454),...Array.from({length:10},()=>bitmap(8,12))];
+ const bg=msg(1,join(num(1,0),num(2,0),num(3,0)));
+ const digit=(x,y)=>join(num(1,x),num(2,y),num(3,1),num(4,10));
+ const pair=(x,y)=>join(msg(1,digit(x,y)),msg(2,digit(x+9,y)));
+ const time=join(msg(1,pair(100,100)),msg(2,pair(140,100)));
+ const number=(y,count=10)=>join(num(1,20),num(2,y),num(3,100),num(4,y+20),num(5,20),num(6,1),num(7,1),num(8,count));
+ const activity=join(msg(2,number(200)),msg(3,number(230,bad?9:10)),msg(5,msg(1,number(260))));
+ const battery=msg(1,number(290));
+ const groups=[[2,bg],[3,time],[4,activity],[9,battery]];
+ let offset=0;
+ const descs=groups.map(([tag,g])=>{const d=msg(tag,join(num(1,offset),num(2,g.length)));offset+=g.length;return d;});
+ const desc=join(msg(1,join(num(1,offset),num(2,images.length))),...descs);
+ const header=new Uint8Array(64);header.set([72,77,68,73,65,76]);header[16]=40;const v=new DataView(header.buffer);v.setUint32(56,desc.length,true);v.setUint32(60,64,true);
+ offset=0;const table=images.map(b=>{const n=le(offset);offset+=b.length;return n;});
+ return join(header,desc,...groups.map(([,g])=>g),...table,...images);
+}
+test('system activity conversion retains four live metric bindings',()=>{
+ const input=metricLegacy(),plan=inspectConversionInput(input);
+ assert.deepEqual(plan.metrics.map(m=>m.type),[3,4,2,1]);
+ assert.equal(plan.omitted.length,0);
+ const out=convertWatchBinary(input,null),dial=decodeUIHH(out.source),blocks=scanDial(dial);
+ assert.deepEqual(out.report.converted,['hour','minute','calories digits','pulse digits','steps digits','battery digits']);
+ assert.equal(blocks.length,12); // font shared by time and all metrics
+ const v=new DataView(dial.buffer,dial.byteOffset,dial.byteLength);
+ assert.ok(v.getUint32(40,true)>0);
+ // Inspect actual wire descriptors and extract System parameters.
+ const start=48,descEnd=start+v.getUint32(40,true);
+ const readFields=bytes=>{let i=0;const fields=[];const vint=()=>{let n=0,shift=0,b;do{b=bytes[i++];n+=(b&127)*2**shift;shift+=7;}while(b&128);return n;};while(i<bytes.length){const key=vint(),wire=key&7,tag=key>>3;if(wire===0)fields.push({tag,value:vint()});else if(wire===2){const size=vint();fields.push({tag,value:bytes.slice(i,i+size)});i+=size;}else throw Error('unexpected wire');}return fields;};
+ const sys=readFields(readFields(dial.slice(start,descEnd)).find(f=>f.tag===5).value);
+ const offset=sys.find(f=>f.tag===1).value,length=sys.find(f=>f.tag===2).value;
+ const records=readFields(dial.slice(descEnd+offset,descEnd+offset+length));
+ assert.deepEqual(records.map(f=>f.tag),[3,3,3,3]);
+ assert.deepEqual(records.map(f=>readFields(f.value).find(t=>t.tag===1).value),[3,4,2,1]);
+});
+test('unsupported metric font needs partial opt-in and is not encoded',()=>{
+ const input=metricLegacy({bad:true}),plan=inspectConversionInput(input);
+ assert.equal(plan.metrics.length,3);assert.equal(plan.omitted[0].startsWith('pulse digits ('),true);
+ assert.throws(()=>convertWatchBinary(input,null),/omit/);
+ const out=convertWatchBinary(input,null,{allowPartial:true});
+ assert.equal(out.report.converted.includes('pulse digits'),false);
 });
