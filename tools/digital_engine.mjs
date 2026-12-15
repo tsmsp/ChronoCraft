@@ -94,7 +94,7 @@ export function digitalPreset(name){
   }else{
     add('digital-date','Date',155,top-62,110,30,22,{panel:false});
     add('digital-date','Weekday',303,top-62,118,30,20,{panel:false,dateFormat:'weekday',style:'mono'});
-    add('status-icon','AM/PM',118,top+51,54,23,14,{panel:false});
+    add('status-icon','24H',118,top+51,54,23,14,{panel:false});
     add('status-icon','ALM',186,top+51,55,23,14,{panel:false});
     add('status-icon','SIG',252,top+51,55,23,14,{panel:false});
     add('battery','Battery',326,top+51,72,23,19,{panel:false});
