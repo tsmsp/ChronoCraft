@@ -204,3 +204,49 @@ test('multilingual weekday retains documented non-Chinese subset with warning',(
  assert.equal(plan.dates.find(m=>m.kind==='weekday').base,30);
  assert.ok(plan.omitted.some(s=>s.includes('alternate language')));
 });
+
+// Geometries transcribed from the inspected real MD254 file. Generated bitmap
+// placeholders only: the original user-supplied BIN and graphics are not committed.
+function md254Geometry(){
+ const images=[bitmap(454,454),bitmap(266,266)];
+ const add=(n,w,h)=>{const base=images.length;for(let i=0;i<n;i++)images.push(bitmap(w,h));return base;};
+ const main=add(10,59,80),sec=add(10,32,43),font=add(10,24,30),decimal=add(1,11,30),unit=add(1,1,1);
+ const year=add(10,17,28),month=add(12,54,22),week=add(7,67,17);
+ const signedMinusOne=Uint8Array.of(48,255,255,255,255,255,255,255,255,255,1);
+ const n=(x,y,r,b,align,spacing,base)=>join(num(1,x),num(2,y),num(3,r),num(4,b),num(5,align),spacing===-1?signedMinusOne:num(6,spacing),num(7,base),num(8,10));
+ const imageSet=(x,y,base,count)=>join(num(1,x),num(2,y),num(3,base),num(4,count));
+ const pair=(x,x2,y,base)=>join(msg(1,imageSet(x,y,base,10)),msg(2,imageSet(x2,y,base,10)));
+ const bg=join(msg(1,join(num(1,0),num(2,0),num(3,0))),msg(3,join(num(1,0),num(2,0),num(3,1))));
+ const time=join(msg(1,pair(280,342,118,main)),msg(2,pair(271,333,215,main)),msg(3,pair(273,307,308,sec)));
+ const activity=join(msg(3,n(77,260,154,290,66,2,font)),msg(4,join(msg(1,n(76,207,206,238,66,0,font)),num(2,unit),num(3,decimal))),msg(5,msg(1,n(79,159,208,193,66,2,font))));
+ const calendar=join(msg(1,join(msg(1,join(msg(2,imageSet(196,400,month,12)),msg(3,n(94,394,218,435,72,4,font)))),num(3,1),num(4,1))),msg(2,imageSet(187,421,week,7)),msg(5,msg(1,msg(1,n(251,403,329,430,72,-1,year)))));
+ const battery=msg(1,n(32,120,94,144,72,0,year));
+ const groups=[[2,bg],[3,time],[4,activity],[5,calendar],[9,battery]];
+ let offset=0;
+ const descs=groups.map(([tag,g])=>{const d=msg(tag,join(num(1,offset),num(2,g.length)));offset+=g.length;return d;});
+ const desc=join(msg(1,join(num(1,offset),num(2,images.length))),...descs);
+ const header=new Uint8Array(64);header.set([72,77,68,73,65,76]);header[16]=40;const v=new DataView(header.buffer);v.setUint32(56,desc.length,true);v.setUint32(60,64,true);
+ offset=0;const table=images.map(b=>{const n=le(offset);offset+=b.length;return n;});
+ return join(header,desc,...groups.map(([,g])=>g),...table,...images);
+}
+test('real MD254 calendar geometry accepts signed year spacing and preserves all date fields',()=>{
+ const plan=inspectConversionInput(md254Geometry());
+ const year=plan.dates.find(d=>d.kind==='year');assert.equal(year.spacing,-1);
+ assert.deepEqual(plan.dates.map(d=>d.kind),['day','month name','weekday','year']);
+ const out=convertWatchBinary(md254Geometry(),null,{allowPartial:true});
+ assert.ok(out.report.converted.includes('year digits'));
+ const dial=decodeUIHH(out.source),end=scanDial(dial)[0].offset;
+ // Text.Spacing field 4 is a 64-bit signed long varint.
+ const needle=[32,255,255,255,255,255,255,255,255,255,1];
+ assert.ok(dial.subarray(0,end).some((_,i)=>needle.every((b,j)=>dial[i+j]===b)));
+});
+test('real MD254 distance and battery geometry retain numeric bindings',()=>{
+ const plan=inspectConversionInput(md254Geometry());
+ const distance=plan.metrics.find(m=>m.kind==='distance'),battery=plan.metrics.find(m=>m.kind==='battery');
+ assert.equal(distance.excessWidth,1);assert.equal(battery.excessHeight,3);
+ assert.equal(battery.y,120);assert.equal(distance.x,76);
+ assert.ok(plan.omitted.some(s=>s.startsWith('distance bounding box expanded')));
+ assert.ok(plan.omitted.some(s=>s.startsWith('battery bounding box expanded')));
+ const out=convertWatchBinary(md254Geometry(),null,{allowPartial:true});
+ assert.ok(out.report.converted.includes('distance digits'));assert.ok(out.report.converted.includes('battery digits'));
+});

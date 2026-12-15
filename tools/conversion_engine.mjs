@@ -20,6 +20,15 @@ function exact(list,tags){if(list.length!==tags.length||tags.some(t=>list.filter
 function join(parts){const out=new Uint8Array(parts.reduce((n,b)=>n+b.length,0));let p=0;for(const b of parts){out.set(b,p);p+=b.length;}return out;}
 function vi(n){if(!Number.isSafeInteger(n)||n<0||n>0xffffffff)throw Error('Invalid unsigned integer');const a=[];while(n>=128){a.push(n%128+128);n=Math.floor(n/128);}a.push(n);return Uint8Array.from(a);}
 const num=(tag,n)=>join([vi(tag*8),vi(n)]);
+// GTR2 Text.Spacing is a signed long. Encode negative values as the
+// documented 64-bit two's-complement varint, not as unsigned 32-bit values.
+function signedNum(tag,n){
+  if(!Number.isInteger(n)||n < -64||n > 64)throw Error('Invalid signed spacing');
+  if(n>=0)return num(tag,n);
+  let value=BigInt.asUintN(64,BigInt(n));const bytes=[];
+  while(value>=128n){bytes.push(Number(value&127n)|128);value>>=7n;}
+  bytes.push(Number(value));return join([vi(tag*8),Uint8Array.from(bytes)]);
+}
 const msg=(tag,b)=>join([vi(tag*8+2),vi(b.length),b]);
 const le=(n)=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,n,true);return a;};
 
@@ -68,20 +77,27 @@ const metricDigits={battery:3,steps:5,calories:4,pulse:3,distance:5,month:2,day:
 function metricNumber(fs,blocks,kind,extras={}){
   exact(fs,[1,2,3,4,5,6,7,8]);
   const left=number(fs,1),top=number(fs,2),right=number(fs,3),bottom=number(fs,4);
-  const align=number(fs,5),spacing=number(fs,6),base=number(fs,7),count=number(fs,8);
-  if(count!==10||base===0||base+10>blocks.length||spacing>64||left>=right||top>=bottom||right>454||bottom>454)throw Error('Unsupported numeric bounds/font');
+  const align=number(fs,5),spacing=signed(fs,6),base=number(fs,7),count=number(fs,8);
+  if(count!==10||base===0||base+10>blocks.length||spacing< -64||spacing>64||left>=right||top>=bottom||right>454||bottom>454)throw Error('Unsupported numeric bounds/font');
   const font=blocks.slice(base,base+10),w=font[0].width,h=font[0].height;
   if(!font.every(b=>b.width===w&&b.height===h))throw Error('Variable-size number font');
+  if(w+spacing<=0)throw Error('Invalid overlapping numeric glyphs');
   const extraImages=[extras.decimal,extras.unit].filter(i=>i!==undefined);
   for(const i of extraImages)if(!blocks[i]||i===0||blocks[i].height>h)throw Error('Unsupported decimal/unit resource');
   const maxWidth=metricDigits[kind]*w+(metricDigits[kind]-1)*spacing+extraImages.reduce((sum,i)=>sum+blocks[i].width+spacing,0);
   const horizontal=align&14,vertical=align&112;
-  if(![0,2,4,8].includes(horizontal)||![0,16,32,64].includes(vertical)||(align&~126)||(maxWidth>right-left+1&&(kind!=='battery'||maxWidth>right-left+1+w+spacing))||h>bottom-top+1)throw Error('Unsupported numeric alignment or width');
+  const excessWidth=Math.max(0,maxWidth-(right-left+1)),excessHeight=Math.max(0,h-(bottom-top+1));
+  // Legacy rendering treats the box as an alignment rectangle, not a clip.
+  // Keep the relaxation bounded: distance rounding by one pixel, battery
+  // by one digit horizontally and up to four pixels vertically.
+  const widthTolerance=kind==='battery'?w+spacing:kind==='distance'?1:0;
+  const heightTolerance=kind==='battery'?4:0;
+  if(![0,2,4,8].includes(horizontal)||![0,16,32,64].includes(vertical)||(align&~126)||excessWidth>widthTolerance||excessHeight>heightTolerance)throw Error('Unsupported numeric alignment or width');
   const alignment=horizontal===2?0:horizontal===4?2:1;
-  const x=alignment===2?right-maxWidth+1:alignment===1?Math.floor((left+right-maxWidth)/2):left;
-  const y=vertical===32?bottom-h+1:vertical===16?top:Math.floor((top+bottom-h)/2);
+  const x=Math.max(left,alignment===2?right-maxWidth+1:alignment===1?Math.floor((left+right-maxWidth)/2):left);
+  const y=Math.max(top,vertical===32?bottom-h+1:vertical===16?top:Math.floor((top+bottom-h)/2));
   if(x<0||y<0||x+maxWidth>454||y+h>454)throw Error('Numeric field outside canvas');
-  return {kind,type:metricTypes[kind],base,count,width:w,height:h,x,y,spacing,alignment,maxWidth,...extras,...(maxWidth>right-left+1?{expanded:true}:{})};
+  return {kind,type:metricTypes[kind],base,count,width:w,height:h,x,y,spacing,alignment,maxWidth,...extras,...(excessWidth||excessHeight?{expanded:true,excessWidth,excessHeight}:{})};
 }
 function parseMetrics(groups,blocks,omitted){
   const metrics=[];
@@ -100,7 +116,7 @@ function parseMetrics(groups,blocks,omitted){
         }
         const metric=metricNumber(value,blocks,kind,extras);
         metrics.push(metric);handled.add(tag);
-        if(metric.expanded)omitted.push('battery bounding box expanded for 100% (alignment approximate)');
+        if(metric.expanded)omitted.push(kind+' bounding box expanded for '+(kind==='battery'?'100%':'full numeric range')+' (alignment approximate; '+metric.excessWidth+'px horizontal, '+metric.excessHeight+'px vertical)');
         if(wrapped)for(const f of outer)if(!(kind==='distance'?[1,2,3]:[1]).includes(f.tag))omitted.push(kind+' formatting field '+f.tag);
       }catch(error){omitted.push(kind+' digits ('+error.message+')');handled.add(tag);}
     }
@@ -296,7 +312,7 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   function metricText(m){
     const language=(id,count)=>join([num(1,2),msg(2,join([num(1,id),num(2,count)]))]);
     const image=join([num(1,m.x),num(2,m.y),msg(4,language(sets.get(setKey(m)),m.count)),...(m.decimal!==undefined?[num(5,add(m.decimal))]:[]),...(m.unit!==undefined?[msg(6,language(add(m.unit),1))]:[])]);
-    return join([msg(1,image),num(3,m.alignment),num(4,m.spacing),num(5,m.pad?1:0),...(m.kind==='month name'?[num(6,1)]:[])]);
+    return join([msg(1,image),num(3,m.alignment),signedNum(4,m.spacing),num(5,m.pad?1:0),...(m.kind==='month name'?[num(6,1)]:[])]);
   }
   const date=join(plan.dates.map(m=>m.kind==='weekday'?msg(2,join([num(2,1),msg(3,metricText(m))])):msg(1,join([num(1,m.type),num(2,1),msg(3,metricText(m))]))));
   const system=join([...(date.length?[msg(2,date)]:[]),...plan.metrics.map(m=>{
