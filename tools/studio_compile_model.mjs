@@ -3,10 +3,16 @@ const decorative=d=>['lcd-panel','digital-label','digital-box'].includes(d.kind)
 const bounds=l=>({x:l.center.x-l.pivot.x,y:l.center.y-l.pivot.y,w:l.width,h:l.height});
 const overlaps=(a,b)=>{const x=bounds(a),y=bounds(b);return x.x<y.x+y.w&&y.x<x.x+x.w&&x.y<y.y+y.h&&y.y<x.y+x.h;};
 export function planStudio(project){
- const p=validateProject(project),staticLayers=[],hands=[],dynamicLayers=[],hidden=[],blockers=[];
+ const p=validateProject(project),staticLayers=[],hands=[],dynamicLayers=[],hidden=[],blockers=[],replacements=[],warnings=[];
+ const clocks=p.layers.filter(l=>l.visible&&l.digital?.kind==='digital-time');
+ const clock24=clocks.length>0&&clocks.every(l=>l.digital.clockFormat==='24h');
  for(const layer of p.layers){
   if(!layer.visible){hidden.push(layer.name);continue;}
-  const d=layer.digital;
+  let d=layer.digital;
+  if(d?.kind==='status-icon'&&d.text==='AM/PM'&&clock24){
+   replacements.push(layer.id);warnings.push(layer.name+': replaced AM/PM with static 24H for the 24-hour clock.');
+   d={...d,text:'24H'};
+  }
   if(d&&!decorative(d)){
     if(hands.length)blockers.push('Digital component "'+layer.name+'" is above a clock hand.');
     if(d.kind==='status-icon')blockers.push('AM/PM indicator has no verified native mapping; hide it or use a static label.');
@@ -29,7 +35,7 @@ export function planStudio(project){
  if(hands.length&&order!=='hour,minute'&&order!=='hour,minute,second')blockers.push('Use exactly one hour and one minute hand, optionally one second hand, ordered bottom to top: hour, minute, second.');
  if(!hands.length&&!dynamicLayers.some(l=>l.digital.kind==='digital-time'))blockers.push('Add a digital clock or ordered hour and minute hands.');
  if(blockers.length)throw Error(blockers.join(' '));
- return {background:p.background,staticLayers,hands,dynamicLayers,hidden};
+ return {background:p.background,staticLayers,hands,dynamicLayers,hidden,replacements,warnings};
 }
 export function planStudioAnalog(project){
  const p=planStudio(project);
