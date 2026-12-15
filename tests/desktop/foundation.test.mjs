@@ -15,8 +15,8 @@ test('desktop shell and build paths are consistent', async () => {
 test('no broad native permissions or fake transport', async () => {
   const cap = await config('src-tauri/capabilities/default.json');
   assert.deepEqual(cap.permissions, ['core:default']);
-  assert.match(await read('src-tauri/src/main.rs'), /original GTR 2e control transfer \(experimental\)/);
-  assert.match(await read('src/features/device/DevicePanel.tsx'), /Converted files remain blocked/);
+  assert.match(await read('src-tauri/src/main.rs'), /GTR 2e watch-face transfer \(experimental\)/);
+  assert.match(await read('src/features/device/DevicePanel.tsx'), /Legacy BINs require conversion/);
 });
 test('React library reuses original package intake', async () => {
   const service = await read('src/services/watch-import.ts');
@@ -82,11 +82,13 @@ test('authentication is explicit, existing-key only, and separate from transfer'
  assert.doesNotMatch(panel, /localStorage|sessionStorage/);
 });
 
-test('native watch transfer is restricted to the positive control', async () => {
+test('native watch transfer validates format and integrity before BLE', async () => {
  const device = await read('src-tauri/src/device.rs');
  const transfer = await read('src-tauri/src/watch_transfer.rs');
  const panel = await read('src/features/device/DevicePanel.tsx');
- assert.match(transfer, /bb21658400c82fade206397d83e90c4ea8db59f45b3f6a9466a41986cdd9751d/);
+ assert.match(transfer, /Sha256::digest\(bytes\)/);
+ assert.match(device, /validate_watchface\(&bytes, &expected_sha256\)/);
+ assert.match(await read('src-tauri/src/watchface_format.rs'), /found_454/);
  assert.match(device, /active.report.auth_state != "authenticated"/);
  assert.match(transfer, /acknowledged_offset/);
  assert.match(transfer, /command\(p,&control,&mut stream,&\[0xd6\]\)/);
@@ -100,7 +102,7 @@ test('file preparation is isolated from BLE and reports readiness', async () => 
  assert.doesNotMatch(panel, /readReferencePackage/);
  assert.match(panel, /await pollTask.current; await action/);
  assert.match(panel, /fileLock.current = false; setPreparing\(false\)/);
- assert.match(panel, /File ready — SHA-256 verified/);
+ assert.match(panel, /File ready — format and SHA-256 checked/);
  assert.match(worker, /crypto.subtle.digest/);
  assert.match(loader, /worker.terminate/);
  assert.match(loader, /30000/);

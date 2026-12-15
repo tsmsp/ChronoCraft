@@ -33,7 +33,7 @@ export function WatchLibrary() {
     try {
       const bytes = await extractTemplateFile(face.filename,face.original);
       const filename = face.filename.replace(/\.(bin|zab|zip)$/i,'').replace(/[^a-z0-9._-]/gi,'_').slice(0,150)+'-original-source.bin';
-      setExportMessage(await saveBin(filename,bytes) ? 'Original BIN exported unchanged. Device installation has not been verified.' : 'Export canceled.');
+      setExportMessage(await saveBin(filename,bytes) ? 'Original BIN exported unchanged. Load it in the GTR 2e installer for an experimental transfer.' : 'Export canceled.');
     } catch (e) { setExportMessage(String(e)); }
     finally { setExporting(false); }
   }
@@ -69,14 +69,14 @@ export function WatchLibrary() {
           <p>{face.template.model}{face.template.resolution ? ' · '+face.template.resolution+' × '+face.template.resolution : ''}</p>
           <p>{face.template.detail}</p>
           {face.template.resources !== undefined && <p>{face.template.resources} recognized image resources{face.template.archiveVerified ? ' · source/dial match verified' : ''}</p>}
-          {face.template.kind === 'convert-47' && <p>Use the conversion lab below to generate a partial digital BIN.</p>}
+          {face.template.kind === 'convert-47' && <p>Use the conversion lab below to generate a partial digital BIN, save it, then load it in the installer.</p>}
           {face.template.kind === 'convert-42' && <p>390 px resizing is not yet supported.</p>}
           {['control','native-candidate'].includes(face.template.kind) && <button className="secondary" disabled={exporting || busy} onClick={()=>void exportSource()}>{exporting?'Extracting…':'Export original source BIN…'}</button>}
           {exportMessage && <p role="status">{exportMessage}</p>}
           <p>{face.previewKind === 'embedded' ? 'Embedded preview' : face.previewKind === 'partial' ? 'Recovered background or partial preview, not full rendering.' : 'No supported preview recovered.'}</p>
           {face.diagnostic && <p className="diagnostic">{face.diagnostic}</p>}
           <button className="secondary" onClick={() => downloadOriginal(face)}>Download original</button>
-          <p className="fine">Only the exact Heritage control is currently enabled in the native installer. Candidate classification is not hardware certification.</p>
+          <p className="fine">Native 454 px candidates can be loaded in Install watch face on GTR 2e for experimental transfer. Candidate classification is not hardware certification.</p>
         </>}
       </aside>
     </div>

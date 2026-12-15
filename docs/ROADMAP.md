@@ -72,3 +72,5 @@ Each phase requires validation before progression. Physical display of the offic
 - D2.3: owner confirmed GTR 2e existing-key authentication on hardware. D2.4: v0.5 implements exact original Heritage positive-control transfer; native compilation, transfer acknowledgement and visual verification pending. Converted BINs remain blocked.
 
 - D3 library compatibility slice (v0.6 UI): native UIHH v2 / ZAB candidates, indexed legacy 47 and 42 mm, category filters, original source export, worker-based analysis. No expanded install permission until D2.4 finalization and physical display are confirmed. D4 conversion remains experimental.
+
+- v0.7 experimental transfer expansion: native UIHH v2 454 px candidates and existing partial GTR47 digital conversion output may be prepared for transfer to the authenticated GTR 2e. Native format decoder, size limits, contiguous resource checks, SHA-256 comparison, explicit confirmation and existing CRC32/ACK protocol required. User must verify origin; structural acceptance does not prove compatibility. GTR42 scaling, analog/hybrid conversion and newer Zepp OS formats remain unsupported. Hardware acceptance pending.

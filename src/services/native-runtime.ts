@@ -7,7 +7,7 @@ export interface RuntimeInfo {
 }
 
 export async function readRuntime(): Promise<RuntimeInfo> {
-  if (!isTauri()) return { version: '0.5.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
+  if (!isTauri()) return { version: '0.7.0', platform: 'Browser development', transport: 'Native runtime unavailable' };
   return invoke<RuntimeInfo>('runtime_info');
 }
 
@@ -76,10 +76,11 @@ export interface TransferProgress {
   acknowledged: number;
   total: number;
 }
-export async function installOriginalControl(bytes: Uint8Array, onProgress: (progress: TransferProgress) => void): Promise<ConnectionReport> {
+export async function installWatchface(bytes: Uint8Array, expectedSha256: string, onProgress: (progress: TransferProgress) => void): Promise<ConnectionReport> {
   if (!isTauri()) throw new Error('Native transfer requires ChronoCraft Desktop.');
-  if (bytes.length !== 348887) throw new Error('Original Heritage BIN required.');
+  if (bytes.length < 40 || bytes.length > 2 * 1024 * 1024) throw new Error('Invalid watch-face BIN size.');
+  if (!/^[0-9a-f]{64}$/.test(expectedSha256)) throw new Error('Prepared SHA-256 required.');
   const progress = new Channel<TransferProgress>();
   progress.onmessage = onProgress;
-  return invoke<ConnectionReport>('install_original_control', { bytes: Array.from(bytes), progress });
+  return invoke<ConnectionReport>('install_watchface', { bytes: Array.from(bytes), expectedSha256, progress });
 }

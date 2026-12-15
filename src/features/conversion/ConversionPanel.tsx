@@ -32,7 +32,7 @@ function SelectedConversion({ face, reference }: { face: WatchFace; reference: R
     lock.current = true; setBusy(true);
     try {
       const name = face.filename.replace(/\.bin$/i,'').replace(/[\\/\u0000-\u001f\u007f]/g,'_').slice(0,180)+'-gtr2-experimental.bin';
-      setMessage(await saveBin(name, output.result.source) ? 'Experimental BIN saved. No transfer was performed.' : 'Save canceled.');
+      setMessage(await saveBin(name, output.result.source) ? 'Experimental BIN saved. Load it in Install watch face on GTR 2e to attempt transfer; omitted features will remain absent.' : 'Save canceled.');
     } catch (e) { setMessage(String(e)); }
     finally { lock.current = false; setBusy(false); }
   }
