@@ -92,7 +92,7 @@ test('LCD panel and static labels no longer block compilation',()=>{
 });
 
 test('all built-in digital presets pass native planning including legacy 24-hour AM/PM',()=>{
- for(const name of ['retro','sport','databank','hybrid','led','minimal']){
+ for(const name of ['santos','amber2','retro','sport','databank','hybrid','led','minimal']){
   const p=doc();p.layers=digitalPreset(name).components.map((c,i)=>({...layer(String(i)),name:c.name,width:c.recipe.width,height:c.recipe.height,center:c.center,pivot:{x:Math.floor(c.recipe.width/2),y:Math.floor(c.recipe.height/2)},digital:c.recipe}));
   if(name==='hybrid')p.layers.push(...doc().layers.slice(1));
   assert.equal(planStudio(p).warnings.length,0,name);
@@ -102,11 +102,46 @@ test('all built-in digital presets pass native planning including legacy 24-hour
 });
 
 test('refined LCD cases keep native fields inside the 454 canvas and decorations below live data',()=>{
- for(const name of ['retro','sport','databank','led','minimal']){
+ for(const name of ['amber2','retro','sport','databank','led','minimal']){
   const p=doc();p.layers=digitalPreset(name).components.map((c,i)=>({...layer(String(i)),name:c.name,width:c.recipe.width,height:c.recipe.height,center:c.center,pivot:{x:Math.floor(c.recipe.width/2),y:Math.floor(c.recipe.height/2)},digital:c.recipe}));
   const plan=planStudio(p);
   assert.equal(plan.dynamicLayers.length,7,name);
   assert.equal(plan.staticLayers.length,1,name);
   for(const l of p.layers){const x=l.center.x-l.pivot.x,y=l.center.y-l.pivot.y;assert.ok(x>=0&&y>=0&&x+l.width<=454&&y+l.height<=454,name);}
  }
+});
+
+test('Ultra Retro Amber v2 keeps 24-hour native bindings and a full-strip weekday image set',()=>{
+ const preset=digitalPreset('amber2'),kinds=preset.components.map(c=>c.recipe.kind+(c.recipe.kind==='digital-date'?':'+c.recipe.dateFormat:''));
+ assert.equal(preset.title,'Ultra Retro Amber v2');
+ assert.deepEqual(kinds,['status-icon','heart-rate','steps','digital-date:weekday-row','digital-time','segment-display','digital-date:date','battery']);
+ const clock=preset.components.find(c=>c.recipe.kind==='digital-time').recipe;
+ assert.equal(clock.clockFormat,'24h');assert.equal(clock.seconds,false);
+ assert.equal(preset.components.find(c=>c.recipe.kind==='segment-display').recipe.binding,'seconds');
+ assert.ok(preset.components.every(c=>!c.recipe.panel));
+});
+test('weekday-row fields compile as seven uniform weekday images',()=>{
+ const strip=()=>Array.from({length:7},()=>pixel(298,18));
+ const digit=()=>Array.from({length:10},()=>pixel(18,32));
+ const out=compileStudioNative({background:pixel(454,454),hands:[],fields:[{kind:'hour',x:90,y:220,spacing:2,glyphs:digit()},{kind:'minute',x:200,y:220,spacing:2,glyphs:digit()},{kind:'weekday',x:78,y:192,spacing:0,glyphs:strip()}]});
+ assert.deepEqual(out.report.converted,['hour','minute','weekday images']);
+ assert.equal(out.report.decodedMatchesDial,true);
+ assert.ok(out.source.length<=2097152);
+});
+
+test('Santos Gold plans seven live fields, no AM/PM and nothing outside the canvas',()=>{
+ const p=doc();p.layers=digitalPreset('santos').components.map((c,i)=>({...layer(String(i)),name:c.name,width:c.recipe.width,height:c.recipe.height,center:c.center,pivot:{x:Math.floor(c.recipe.width/2),y:Math.floor(c.recipe.height/2)},digital:c.recipe}));
+ const plan=planStudio(p);
+ assert.equal(plan.dynamicLayers.length,7);assert.equal(plan.staticLayers.length,0);assert.equal(plan.warnings.length,0);
+ for(const l of p.layers){const x=l.center.x-l.pivot.x,y=l.center.y-l.pivot.y;assert.ok(x>=0&&y>=0&&x+l.width<=454&&y+l.height<=454,l.name);}
+});
+test('month names compile as a 12-image set and cannot be mixed with month digits',()=>{
+ const digit=(w,h)=>Array.from({length:10},()=>pixel(w,h));
+ const base=[{kind:'hour',x:90,y:220,spacing:2,glyphs:digit(18,32)},{kind:'minute',x:200,y:220,spacing:2,glyphs:digit(18,32)},{kind:'day',x:140,y:340,spacing:1,glyphs:digit(13,22)}];
+ const names={kind:'monthName',x:175,y:340,spacing:0,glyphs:Array.from({length:12},()=>pixel(41,22))};
+ const out=compileStudioNative({background:pixel(454,454),hands:[],fields:[...base,names]});
+ assert.deepEqual(out.report.converted,['hour','minute','day digits','month name images']);
+ assert.equal(out.report.decodedMatchesDial,true);
+ assert.throws(()=>compileStudioNative({background:pixel(454,454),hands:[],fields:[...base,{...names,glyphs:names.glyphs.slice(1)}]}),/Invalid Studio digital field/);
+ assert.throws(()=>compileStudioNative({background:pixel(454,454),hands:[],fields:[...base,names,{kind:'month',x:300,y:340,spacing:1,glyphs:digit(13,22)}]}),/month digits or month names/);
 });

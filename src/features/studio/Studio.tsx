@@ -10,7 +10,7 @@ import type { Binding, DesignKind, DesignRecipe, DigitalKind, DigitalRecipe, Dig
 
 const materials:Material[]=['solid','brushed','sunburst','polished','steel','gold','titanium','carbon','enamel','guilloche'];
 const bindings:Binding[]=['static','hour','minute','second','battery','stepsGoalPercent'];
-const themes:Theme[]=['retro','amber','negative','red','tactical','modern','neon'];
+const themes:Theme[]=['retro','amber','negative','red','tactical','modern','neon','gold'];
 const digitalKinds:DigitalKind[]=['digital-time','digital-date','digital-label','segment-display','lcd-panel','status-icon','digital-box','battery','steps','heart-rate'];
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(n)));
 const historyLimit=24;
@@ -57,9 +57,11 @@ function RecipeInspector({layer,onReplace,disabled}:{layer:Layer;onReplace:(l:()
    <Field label="Style"><select value={d.style} onChange={e=>update({style:e.target.value as DigitalRecipe['style']})}><option>segments</option><option>mono</option><option>sans</option></select></Field>
    <div className="studio-pair"><Field label="Foreground"><input type="color" value={d.foreground} onChange={e=>update({foreground:e.target.value})}/></Field><Field label="Panel"><input type="color" value={d.background} onChange={e=>update({background:e.target.value})}/></Field></div>
    <div className="studio-pair"><NumberField label="Width" value={d.width} min={24} max={454} onCommit={width=>update({width})}/><NumberField label="Height" value={d.height} min={16} max={454} onCommit={height=>update({height})}/><NumberField label="Font size" value={d.fontSize} min={8} max={150} onCommit={fontSize=>update({fontSize})}/><NumberField label="Padding" value={d.padding} min={0} max={16} onCommit={padding=>update({padding})}/></div>
+   {d.kind==='digital-date'&&d.dateFormat==='weekday-row'&&<Field label="Day labels (7, SUN first)"><input value={d.text} maxLength={32} onChange={e=>update({text:e.target.value})}/></Field>}
+   {d.kind==='digital-date'&&d.dateFormat==='day-month-name'&&<Field label="Month language"><select value={d.text.trim().toUpperCase()==='PT'?'PT':'EN'} onChange={e=>update({text:e.target.value})}><option>EN</option><option>PT</option></select></Field>}
    {(d.kind==='digital-label'||d.kind==='status-icon')&&<Field label="Text"><input value={d.text} maxLength={32} onChange={e=>update({text:e.target.value})}/></Field>}
    {d.kind==='digital-time'&&<><Field label="Clock format"><select value={d.clockFormat} onChange={e=>update({clockFormat:e.target.value as DigitalRecipe['clockFormat']})}><option>24h</option><option>12h</option></select></Field><label className="partial-opt"><input type="checkbox" checked={d.seconds} onChange={e=>update({seconds:e.target.checked})}/> Seconds</label></>}
-   {d.kind==='digital-date'&&<Field label="Date format"><select value={d.dateFormat} onChange={e=>update({dateFormat:e.target.value as DigitalRecipe['dateFormat']})}><option>date</option><option>month-day</option><option>weekday</option></select></Field>}
+   {d.kind==='digital-date'&&<Field label="Date format"><select value={d.dateFormat} onChange={e=>update({dateFormat:e.target.value as DigitalRecipe['dateFormat']})}><option>date</option><option>month-day</option><option>weekday</option><option>weekday-row</option><option>day-month-name</option></select></Field>}
    {d.kind==='segment-display'&&<Field label="Data source"><select value={d.binding} onChange={e=>update({binding:e.target.value as DigitalRecipe['binding']})}>{['seconds','battery','steps','heart-rate'].map(k=><option key={k}>{k}</option>)}</select></Field>}
    <label className="partial-opt"><input type="checkbox" checked={d.panel} onChange={e=>update({panel:e.target.checked})}/> Draw panel</label>
    <label className="partial-opt"><input type="checkbox" checked={d.ghost} onChange={e=>update({ghost:e.target.checked})}/> Inactive segments</label>
@@ -77,7 +79,7 @@ export function Studio({active}:{active:boolean}){
  const [message,setMessage]=useState('Ready. Create a watch face or edit the starter design.');
  const [busy,setBusy]=useState(false);
  const [kind,setKind]=useState<ProjectKind>('analog');
- const [digitalPreset,setDigitalPreset]=useState<DigitalPresetName>('databank');
+ const [digitalPreset,setDigitalPreset]=useState<DigitalPresetName>('santos');
  const [pending,setPending]=useState<ProjectKind|'open'|null>(null);
  const [designKind,setDesignKind]=useState<DesignKind>('subdial');
  const [digitalKind,setDigitalKind]=useState<DigitalKind>('digital-time');
@@ -148,7 +150,7 @@ export function Studio({active}:{active:boolean}){
  return <section className="studio">
   <div className="studio-toolbar">
    <div className="studio-project-title"><label htmlFor="studio-name">PROJECT</label><input id="studio-name" value={project.name} maxLength={100} disabled={busy} onChange={e=>commit({...project,name:e.target.value})}/><small>{dirty?'Unsaved changes':'Ready'} · GTR 2e · 454 × 454</small></div>
-   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select>{kind==='digital'&&<select aria-label="Digital preset" value={digitalPreset} disabled={busy} onChange={e=>setDigitalPreset(e.target.value as DigitalPresetName)}><option value="databank">Ultra Retro Amber</option><option value="retro">Field Classic</option><option value="sport">Tactical</option><option value="led">Night Drive</option><option value="minimal">Mono System</option></select>}<button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project as…'}</button></div>
+   <div className="studio-toolbar-actions"><select aria-label="New project type" value={kind} onChange={e=>setKind(e.target.value as ProjectKind)} disabled={busy}><option value="blank">Blank</option><option value="analog">Analog</option><option value="digital">Digital</option><option value="hybrid">Hybrid</option></select>{kind==='digital'&&<select aria-label="Digital preset" value={digitalPreset} disabled={busy} onChange={e=>setDigitalPreset(e.target.value as DigitalPresetName)}><option value="santos">Santos FC — Gold Edition</option><option value="amber2">Ultra Retro Amber v2</option><option value="databank">Ultra Retro Amber (v1)</option><option value="retro">Field Classic</option><option value="sport">Tactical</option><option value="led">Night Drive</option><option value="minimal">Mono System</option></select>}<button className="secondary" disabled={busy} onClick={()=>request(kind)}>New project</button><button className="secondary" disabled={busy} onClick={()=>request('open')}>Open project</button><button className="primary" disabled={busy||!project.name.trim()} onClick={save}>{busy?'Working…':'Save project as…'}</button></div>
    <input hidden ref={openInput} type="file" accept=".json,application/json" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';open(f);}}/>
    <input hidden ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,false);}}/>
    <input hidden ref={backgroundInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';asset(f,true);}}/>

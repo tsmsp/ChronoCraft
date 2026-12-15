@@ -465,11 +465,11 @@ function compileStudioNative({background,hands,fields=[]}){
   const pairs=[],metrics=[],dates=[],seen=new Set();
   if(!Array.isArray(fields))throw Error('Invalid Studio digital fields');
   for(const f of fields){
-    const kind=f.kind,isTime=['hour','minute','second'].includes(kind),weekday=kind==='weekday';
-    const sizes={hour:2,minute:2,second:2,battery:3,steps:5,pulse:3,month:2,day:2,weekday:1};
+    const kind=f.kind,isTime=['hour','minute','second'].includes(kind),weekday=kind==='weekday',monthName=kind==='monthName';
+    const sizes={hour:2,minute:2,second:2,battery:3,steps:5,pulse:3,month:2,day:2,weekday:1,monthName:1};
     if(!Object.hasOwn(sizes,kind)||seen.has(kind))throw Error('Unsupported or duplicate Studio field: '+kind);
     seen.add(kind);
-    const count=weekday?7:10,alignment=f.alignment??0,spacing=f.spacing??0;
+    const count=weekday?7:monthName?12:10,alignment=f.alignment??0,spacing=f.spacing??0;
     if(!Array.isArray(f.glyphs)||f.glyphs.length!==count||!f.glyphs.every(validImage)||![f.x,f.y,spacing,alignment].every(Number.isInteger)||f.x<0||f.y<0||spacing<0||spacing>64||alignment<0||alignment>2)throw Error('Invalid Studio digital field: '+kind);
     const {width,height}=f.glyphs[0];
     if(!f.glyphs.every(g=>g.width===width&&g.height===height))throw Error('Nonuniform glyph dimensions: '+kind);
@@ -480,9 +480,12 @@ function compileStudioNative({background,hands,fields=[]}){
     const unit=f.unit?resources.push(pack(f.unit))-1:undefined;
     const descriptor={kind,x:f.x,y:f.y,base,count,width,height,spacing,alignment,maxWidth,pad:kind==='day'||kind==='month',...(unit===undefined?{}:{unit})};
     if(isTime)pairs.push(descriptor);
+    // Month names reuse the writer's existing image-per-value month encoding.
+    else if(monthName)dates.push({...descriptor,kind:'month name',type:metricTypes.month,imageSet:true});
     else if(['month','day','weekday'].includes(kind))dates.push({...descriptor,type:kind==='weekday'?0:metricTypes[kind],...(weekday?{imageSet:true}:{})});
     else metrics.push({...descriptor,type:metricTypes[kind]});
   }
+  if(seen.has('month')&&seen.has('monthName'))throw Error('Use month digits or month names, not both');
   if(seen.has('hour')!==seen.has('minute')||(!hands.length&&!seen.has('hour'))||(seen.has('second')&&!seen.has('hour')))throw Error('Digital clock requires hour and minute fields');
   pairs.sort((a,b)=>['hour','minute','second'].indexOf(a.kind)-['hour','minute','second'].indexOf(b.kind));
   const data=join(resources),blocks=scanDial(data);

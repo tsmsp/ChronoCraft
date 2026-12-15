@@ -2,7 +2,7 @@
 import {validateProject,editLayers} from '../../../tools/layer_model.mjs';
 import {normalizeRecipe,drawRecipe} from '../../../tools/design_engine.mjs';
 import {digitalDefaults,digitalPreset,drawDigital,normalizeDigital} from '../../../tools/digital_engine.mjs';
-import {drawDigitalFace} from '../../../tools/digital_face_design.mjs';
+import {drawDigitalFace,drawGoldEmblem} from '../../../tools/digital_face_design.mjs';
 import type {Asset,Binding,DesignRecipe,DigitalRecipe,DigitalPresetName,Layer,Point,Project,ProjectKind,Simulation} from './studio-types';
 
 export const SAMPLE:Simulation={hour:10,minute:8,second:32,battery:68,stepsGoalPercent:62,steps:6200,heartRate:72,date:'2026-12-03'};
@@ -29,7 +29,7 @@ export function blankBackground():Asset{
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');
  ctx.fillStyle='#10141a';ctx.fillRect(0,0,454,454);return assetFromCanvas(canvas);
 }
-export function makeProject(kind:ProjectKind,preset:DigitalPresetName='databank'):Project{
+export function makeProject(kind:ProjectKind,preset:DigitalPresetName='santos'):Project{
  const background=blankBackground();
  let p:Project={format:'chronocraft-studio-v2',name:kind==='blank'?'Untitled watch face':kind[0].toUpperCase()+kind.slice(1)+' watch face',canvas:{width:454,height:454},background,layers:[]};
  const add=(layer:Layer)=>{p=editLayers(p,{type:'add',layer});};
@@ -40,7 +40,12 @@ export function makeProject(kind:ProjectKind,preset:DigitalPresetName='databank'
    const selected=digitalPreset(kind==='hybrid'?'hybrid':preset);
    if(kind==='digital'){
      const shell=document.createElement('canvas');drawDigitalFace(shell,preset);
-     p={...p,name:selected.title};add(imageLayer(assetFromCanvas(shell),'Instrument case · LCD and bezel'));
+     p={...p,name:selected.title};add(imageLayer(assetFromCanvas(shell),preset==='santos'?'Dial · black and gold':'Instrument case · LCD and bezel'));
+     if(preset==='santos'){
+       // Replaceable emblem: hide it and import a licensed crest PNG at the same spot.
+       const emblem=document.createElement('canvas');drawGoldEmblem(emblem);
+       add({...imageLayer(assetFromCanvas(emblem),'Emblem (placeholder — replace with licensed crest)'),center:{x:227,y:57}});
+     }
    }
    for(const item of selected.components)add(digitalLayer(item.recipe,item.name,item.center));
  }

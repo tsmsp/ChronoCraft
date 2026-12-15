@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { digitalDefaults,normalizeDigital,digitalText,drawDigital,digitalPreset,digitalThemes } from './digital_engine.mjs';
+import { digitalDefaults,normalizeDigital,digitalText,drawDigital,digitalPreset,digitalThemes,drawSegments,drawWeekdayStrip,digitalLayout,weekdayLabels,monthLabels } from './digital_engine.mjs';
 import { validateProject,editLayers } from './layer_model.mjs';
 import { makeStudio } from './studio.mjs';
 const state={hour:0,minute:5,second:9,date:'2026-12-14',battery:75,steps:6543,heartRate:72};
@@ -8,7 +8,46 @@ const d=digitalDefaults(),img={width:454,height:454,url:'data:image/png;base64,A
 test('12h and 24h clock, midnight and noon',()=>{assert.equal(digitalText(d,state),'00:05');assert.equal(digitalText({...d,clockFormat:'12h',seconds:true},state),'12:05:09');assert.equal(digitalText({...d,clockFormat:'12h'},{...state,hour:12}),'12:05');});
 test('date, status and simulated activity',()=>{for(const [kind,text] of [['digital-date','14-12'],['battery','75%'],['steps','6543'],['heart-rate','72']])assert.equal(digitalText({...d,kind},state),text);assert.equal(digitalText({...d,kind:'digital-date',dateFormat:'weekday'},state),'MON');assert.equal(digitalText({...d,kind:'status-icon',text:'AM/PM'},{...state,hour:13}),'PM');});
 test('seven themes and recipe bounds',()=>{for(const key of Object.keys(digitalThemes()))assert.equal(normalizeDigital(digitalDefaults(key)).theme,key);assert.throws(()=>normalizeDigital({...d,width:455}));assert.throws(()=>normalizeDigital({...d,foreground:'red'}));});
-test('six editable presets with on-canvas centers',()=>{for(const key of ['retro','sport','databank','hybrid','led','minimal']){const p=digitalPreset(key);assert.ok(p.components.length>=6);for(const c of p.components){normalizeDigital(c.recipe);assert.ok(c.center.x>=0&&c.center.x<454&&c.center.y>=0&&c.center.y<454);}}assert.equal(digitalPreset('hybrid').hybrid,true);});
+test('eight editable presets with on-canvas centers',()=>{for(const key of ['santos','amber2','retro','sport','databank','hybrid','led','minimal']){const p=digitalPreset(key);assert.ok(p.components.length>=6);for(const c of p.components){normalizeDigital(c.recipe);assert.ok(c.center.x>=0&&c.center.x<454&&c.center.y>=0&&c.center.y<454);}}assert.equal(digitalPreset('hybrid').hybrid,true);});
 test('Canvas renderer branches with mock context',()=>{let count=0;const ctx=new Proxy({}, {get:(o,k)=>k==='measureText'?()=>({width:80}):()=>{count++;}});for(const k of ['digital-time','digital-date','digital-label','segment-display','lcd-panel','status-icon','digital-box','battery','steps','heart-rate']){const c={getContext:()=>ctx},g=drawDigital(c,{...d,kind:k},state);assert.equal(g.width,d.width);}assert.ok(count>20);});
 test('digital project roundtrip and hybrid source guard',()=>{const l={id:'digital',name:'Digital',source:'static',visible:true,center:{x:227,y:227},pivot:{x:135,y:41},width:d.width,height:d.height,url:img.url,digital:d};const p={format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:img,layers:[l]};assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))),p);assert.throws(()=>editLayers(p,{type:'source',id:'digital',source:'second'}));});
 test('Studio embeds digital tools and syntactically valid client',async()=>{const html=await makeStudio({format:'chronocraft-studio-v2',canvas:{width:454,height:454},background:img,layers:[]},'.');assert.match(html,/Digital Design Engine/);assert.match(html,/Ana-Digi Utility/);assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));});
+test('weekday-row recipe, strip renderer and segment shading',()=>{
+ const r=normalizeDigital({...d,kind:'digital-date',dateFormat:'weekday-row',width:300,height:20,fontSize:18});
+ assert.equal(digitalText(r,state),'MON');
+ const calls=[];const ctx=new Proxy({}, {get:(o,k)=>k in o?o[k]:(...a)=>{calls.push([k,...a]);}});
+ drawWeekdayStrip(ctx,1,0,0,298,18,'#000000','#888888');
+ assert.deepEqual(calls.filter(c=>c[0]==='fillText').map(c=>c[1]),['SU','MO','TU','WE','TH','FR','SA']);
+ calls.length=0;drawSegments(ctx,'8',0,0,20,40,'#000000','#888888',true,'#e2ad56');
+ const lcdFills=calls.filter(c=>c[0]==='fill').length;
+ calls.length=0;drawSegments(ctx,'8',0,0,20,40,'#000000','#888888',true,'#111111');
+ assert.equal(lcdFills,14);assert.equal(calls.filter(c=>c[0]==='fill').length,7);
+ calls.length=0;drawSegments(ctx,'-',0,0,20,40,'#000000','#888888',true);
+ assert.equal(calls.filter(c=>c[0]==='fill').length,1);
+ assert.throws(()=>normalizeDigital({...r,dateFormat:'weekday-column'}));
+});
+test('localized weekday strip and day + month-name date',()=>{
+ const wd=normalizeDigital({...d,kind:'digital-date',dateFormat:'weekday-row',text:'DOM SEG TER QUA QUI SEX SÁB'});
+ assert.deepEqual(weekdayLabels(wd),['DOM','SEG','TER','QUA','QUI','SEX','SÁB']);
+ assert.deepEqual(weekdayLabels({...wd,text:'ALM'}),['SU','MO','TU','WE','TH','FR','SA']);
+ const dm=normalizeDigital({...d,kind:'digital-date',dateFormat:'day-month-name',text:'PT',style:'sans'});
+ assert.equal(digitalText(dm,state),'14 DEZ');
+ assert.equal(digitalText({...dm,text:'EN'},state),'14 DEC');
+ assert.equal(monthLabels(dm).length,12);
+ const L=digitalLayout({...dm,width:80,height:24,fontSize:21,padding:1});
+ assert.ok(L.fits&&L.monthW>0&&L.groups.length===1&&L.groups[0].kind==='day');
+});
+test('Santos preset: gold theme, PT legends and every native field fits its cells',()=>{
+ const p=digitalPreset('santos');
+ assert.equal(p.title,'Santos FC — Gold Edition');
+ assert.equal(p.components.length,7);
+ for(const c of p.components){assert.equal(c.recipe.theme,'gold');assert.ok(digitalLayout(c.recipe).fits,c.name);}
+ const byName=Object.fromEntries(p.components.map(c=>[c.name,c.recipe]));
+ assert.equal(byName.Clock.clockFormat,'24h');
+ assert.equal(byName.Weekday.text,'DOM SEG TER QUA QUI SEX SÁB');
+ assert.equal(byName.Date.dateFormat,'day-month-name');
+ assert.equal(byName.Seconds.binding,'seconds');
+ const calls=[];const ctx=new Proxy({}, {get:(o,k)=>k in o?o[k]:k==='measureText'?()=>({width:10}):k==='createLinearGradient'?()=>({addColorStop(){}}):(...a)=>{calls.push(k);}});
+ for(const c of p.components)drawDigital({getContext:()=>ctx},c.recipe,state);
+ assert.ok(calls.includes('clip')&&calls.includes('fill'));
+});

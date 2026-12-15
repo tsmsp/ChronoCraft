@@ -1,9 +1,14 @@
-
 import type {DigitalRecipe,Theme,Simulation,Point} from '../src/features/studio/studio-types';
 export function normalizeDigital(input:unknown):DigitalRecipe;
 export function digitalDefaults(theme?:Theme):DigitalRecipe;
 export function digitalText(input:DigitalRecipe,state:Simulation):string;
 export function drawDigital(canvas:HTMLCanvasElement,input:DigitalRecipe,state:Simulation):{width:number;height:number;pivot:Point};
 export function digitalPreset(name:string):{title:string;hybrid:boolean;components:{name:string;center:Point;recipe:DigitalRecipe}[]};
-
-export function drawSegments(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,w:number,h:number,fg:string,off:string,ghost:boolean):void;
+export function drawSegments(ctx:CanvasRenderingContext2D,text:string,x:number,y:number,w:number,h:number,fg:string,off:string,ghost:boolean,bg?:string,metal?:boolean):void;
+export function drawWeekdayStrip(ctx:CanvasRenderingContext2D,index:number,x:number,y:number,w:number,h:number,fg:string,off:string,labels?:string[],pill?:number,pillText?:string,family?:string,metal?:boolean):void;
+export function drawGlyph(ctx:CanvasRenderingContext2D,r:DigitalRecipe,token:string,x:number,y:number,w:number,h:number):void;
+export function weekdayLabels(r:DigitalRecipe):string[];
+export function monthLabels(r:DigitalRecipe):string[];
+export function digitalFont(r:DigitalRecipe):string;
+type FieldKind='hour'|'minute'|'second'|'battery'|'steps'|'pulse'|'month'|'day';
+export function digitalLayout(r:DigitalRecipe):{p:number;h:number;y:number;weekday?:{x:number;w:number};groups:{kind:FieldKind;digits:number;after?:string}[];w:number;gap:number;sepW:number;unitW:number;monthW:number;monthGap:number;percent:boolean;total:number;x:number;fits:boolean};
