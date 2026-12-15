@@ -82,11 +82,11 @@ export async function openProject(file:File):Promise<Project>{
 }
 export function editDesign(layer:Layer,recipe:DesignRecipe):Layer{
  const next=designLayer(recipe,layer.name,layer.source,layer.center,layer.id);
- return {...next,visible:layer.visible};
+ return {...next,visible:layer.visible,pivot:{x:Math.min(next.width-1,Math.round(layer.pivot.x*next.width/layer.width)),y:Math.min(next.height-1,Math.round(layer.pivot.y*next.height/layer.height))}};
 }
 export function editDigital(layer:Layer,recipe:DigitalRecipe):Layer{
  const next=digitalLayer(recipe,layer.name,layer.center,layer.id);
- return {...next,visible:layer.visible};
+ return {...next,visible:layer.visible,pivot:{x:Math.min(next.width-1,Math.round(layer.pivot.x*next.width/layer.width)),y:Math.min(next.height-1,Math.round(layer.pivot.y*next.height/layer.height))}};
 }
 export function newDigital(kind:DigitalRecipe['kind'],theme:DigitalRecipe['theme']):Layer{
  const d=digitalDefaults(theme),label=kind.replaceAll('-',' ');
