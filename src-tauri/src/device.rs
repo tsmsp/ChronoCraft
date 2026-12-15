@@ -458,8 +458,8 @@ pub async fn authenticate_watch(state: tauri::State<'_, DeviceState>, key: Strin
 
 
 #[tauri::command]
-pub async fn install_original_control(state: tauri::State<'_, DeviceState>, bytes: Vec<u8>, progress: tauri::ipc::Channel<crate::watch_transfer::TransferProgress>) -> Result<ConnectionReport, String> {
-    crate::watch_transfer::validate_control(&bytes)?;
+pub async fn install_watchface(state: tauri::State<'_, DeviceState>, bytes: Vec<u8>, expected_sha256: String, progress: tauri::ipc::Channel<crate::watch_transfer::TransferProgress>) -> Result<ConnectionReport, String> {
+    crate::watch_transfer::validate_watchface(&bytes, &expected_sha256)?;
     let mut session = state.0.try_lock().map_err(|_| "Bluetooth operation already running")?;
     #[cfg(target_os = "macos")]
     {
@@ -470,17 +470,18 @@ pub async fn install_original_control(state: tauri::State<'_, DeviceState>, byte
             return Err("An authenticated BLE session is required.".into());
         }
         if !active.report.name.eq_ignore_ascii_case("Amazfit GTR 2e") {
-            return Err("Positive-control transfer is restricted to the tested GTR 2e.".into());
+            return Err("Experimental watch-face transfer is restricted to the GTR 2e.".into());
         }
         if active.report.transfer_attempted {
             return Err("Reconnect before another transfer attempt.".into());
         }
         active.report.transfer_attempted = true;
-        trace_stage("original control transfer requested");
+        trace_stage("watch-face transfer requested");
+        let deadline = Duration::from_secs((bytes.len() as u64 / 1800 + 120).clamp(240, 1300));
         let result = tokio::select! {
             biased;
             _ = cancelled(&state.1,start) => Err("Transfer canceled; installation unconfirmed.".into()),
-            result = timeout(Duration::from_secs(240),crate::watch_transfer::send(&active.peripheral,&bytes,&progress)) => {
+            result = timeout(deadline,crate::watch_transfer::send(&active.peripheral,&bytes,&progress)) => {
                 match result { Ok(result) => result, Err(_) => Err("Transfer deadline exceeded; installation unconfirmed.".into()) }
             }
         };

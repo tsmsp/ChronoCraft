@@ -1,17 +1,16 @@
-//! GTR 2e positive control: only the byte-identical original Heritage source.
+//! GTR 2e experimental watch-face transfer; strict UIHH v2 preflight.
 //! Protocol interoperability implementation; no general firmware installer.
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-const CONTROL_SIZE: usize = 348887;
-const CONTROL_HASH: &str = "bb21658400c82fade206397d83e90c4ea8db59f45b3f6a9466a41986cdd9751d";
-
-pub fn validate_control(bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() != CONTROL_SIZE || !bytes.starts_with(b"UIHH\x02")
-        || format!("{:x}", Sha256::digest(bytes)) != CONTROL_HASH {
-        return Err("Only the unchanged original Heritage control BIN is permitted in this release.".into());
+pub fn validate_watchface(bytes: &[u8], expected_sha256: &str) -> Result<(), String> {
+    if bytes.len() > crate::watchface_format::MAX_SOURCE {
+        return Err("Watch-face BIN exceeds 2 MiB experimental limit.".into());
     }
-    Ok(())
+    if format!("{:x}", Sha256::digest(bytes)) != expected_sha256 {
+        return Err("Prepared file SHA-256 mismatch.".into());
+    }
+    crate::watchface_format::validate(bytes)
 }
 
 fn metadata(bytes: &[u8], chunk: u16) -> Vec<u8> {
@@ -93,7 +92,7 @@ mod mac {
     }
 
     pub async fn send(p: &Peripheral, bytes: &[u8], progress: &tauri::ipc::Channel<TransferProgress>) -> Result<(),String> {
-        validate_control(bytes)?;
+        // The native command validates the exact immutable bytes before calling send.
         let total = bytes.len();
         let emit = |stage, acknowledged| {
             let _ = progress.send(TransferProgress {stage, acknowledged,total});
@@ -141,8 +140,8 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_unknown_and_truncated_files() {
-        assert!(validate_control(b"UIHH\x02").is_err());
-        assert!(validate_control(&vec![0;CONTROL_SIZE]).is_err());
+        assert!(validate_watchface(b"UIHH\x02", "").is_err());
+        assert!(validate_watchface(&vec![0;348887], "").is_err());
     }
     #[test]
     fn checks_wire_metadata_and_acknowledgements() {
