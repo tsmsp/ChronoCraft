@@ -100,7 +100,7 @@ test('preview composites transparent hidden colors onto black without rewriting 
   assert.deepEqual(Array.from(dial.subarray(blocks[1].start,blocks[1].start+4)),[255,100,50,0]);
 });
 
-function metricLegacy({bad=false,extended=false,narrow=false}={}){
+function metricLegacy({bad=false,extended=false,narrow=false,fullDate=false,badMonth=false,multilingual=false}={}){
  const images=[bitmap(454,454),...Array.from({length:10},()=>bitmap(8,12))];
  const bg=msg(1,join(num(1,0),num(2,0),num(3,0)));
  const digit=(x,y)=>join(num(1,x),num(2,y),num(3,1),num(4,10));
@@ -110,8 +110,13 @@ function metricLegacy({bad=false,extended=false,narrow=false}={}){
  if(extended)images.push(bitmap(3,12),bitmap(10,12));
  const activity=join(msg(2,number(200)),msg(3,number(230,bad?9:10)),...(extended?[msg(4,join(msg(1,number(310)),num(2,12),num(3,11)))]:[]),msg(5,msg(1,number(260))));
  const battery=msg(1,number(290,10,narrow?36:100));
- const calendar=msg(1,join(msg(1,join(msg(1,number(340)),msg(3,number(370)))),num(3,1),num(4,1)));
- const groups=[[2,bg],[3,time],[4,activity],...(extended?[[5,calendar]]:[]),[9,battery]];
+ const monthBase=images.length,monthCount=badMonth?11:12;
+ if(fullDate)images.push(...Array.from({length:monthCount},(_,i)=>bitmap(15+i%3,10)));
+ const weekBase=images.length,weekCount=multilingual?14:7;
+ if(fullDate)images.push(...Array.from({length:weekCount},()=>bitmap(19,10)));
+ const imageSet=(x,y,base,count)=>join(num(1,x),num(2,y),num(3,base),num(4,count));
+ const calendar=join(msg(1,join(msg(1,join(...(fullDate?[msg(2,imageSet(110,370,monthBase,monthCount))]:[msg(1,number(340))]),msg(3,number(370)))),num(3,1),num(4,1))),...(fullDate?[msg(2,imageSet(110,386,weekBase,weekCount)),msg(5,msg(1,msg(1,number(400))))]:[]));
+ const groups=[[2,bg],[3,time],[4,activity],...((extended||fullDate)?[[5,calendar]]:[]),[9,battery]];
  let offset=0;
  const descs=groups.map(([tag,g])=>{const d=msg(tag,join(num(1,offset),num(2,g.length)));offset+=g.length;return d;});
  const desc=join(msg(1,join(num(1,offset),num(2,images.length))),...descs);
@@ -162,4 +167,40 @@ test('narrow battery can reserve one extra digit with explicit approximation war
  assert.ok(plan.omitted.some(s=>s.includes('battery bounding box expanded')));
  assert.throws(()=>convertWatchBinary(input,null),/omit/);
  assert.ok(convertWatchBinary(input,null,{allowPartial:true}).report.converted.includes('battery digits'));
+});
+
+test('calendar converts month name, weekday and full year with live bindings',()=>{
+ const input=metricLegacy({fullDate:true}),plan=inspectConversionInput(input);
+ assert.deepEqual(plan.dates.map(m=>[m.kind,m.count]),[['day',10],['month name',12],['weekday',7],['year',10]]);
+ assert.equal(plan.omitted.length,0);
+ const out=convertWatchBinary(input,null),dial=decodeUIHH(out.source),blocks=scanDial(dial);
+ assert.ok(out.report.converted.includes('month name images'));
+ assert.ok(out.report.converted.includes('weekday images'));
+ assert.ok(out.report.converted.includes('year digits'));
+ assert.equal(blocks.length,31);
+ // Check compiled date group, including image-per-value mode for month
+ // and weekday's own field, rather than embedding a fixed date.
+ const read=bytes=>{let p=0;const fs=[];const v=()=>{let n=0,s=0,b;do{b=bytes[p++];n+=(b&127)*2**s;s+=7;}while(b&128);return n;};while(p<bytes.length){const key=v(),tag=key>>3;if((key&7)===0)fs.push({tag,value:v()});else if((key&7)===2){const n=v();fs.push({tag,value:bytes.slice(p,p+n)});p+=n;}else throw Error('wire');}return fs;};
+ const field=(fs,tag)=>fs.find(f=>f.tag===tag).value;
+ const end=48+new DataView(dial.buffer).getUint32(40,true),desc=read(field(read(dial.slice(48,end)),5));
+ const sys=read(dial.slice(end+field(desc,1),end+field(desc,1)+field(desc,2)));
+ const date=read(field(sys,2)),records=date.filter(f=>f.tag===1).map(f=>read(f.value));
+ assert.deepEqual(records.map(f=>field(f,1)),[2,1,0]);
+ const month=read(field(records[1],3)),year=read(field(records[2],3));
+ assert.equal(field(month,6),1);assert.equal(field(year,5),0);
+ const week=read(field(read(field(date,2)),3));
+ assert.equal(field(week,5),0);
+ const countFor=txt=>field(read(field(read(field(read(field(txt,1)),4)),2)),2);
+ assert.equal(countFor(month),12);assert.equal(countFor(week),7);
+});
+test('invalid month set does not suppress valid weekday and year',()=>{
+ const input=metricLegacy({fullDate:true,badMonth:true}),plan=inspectConversionInput(input);
+ assert.ok(plan.omitted.some(s=>s.startsWith('month name (')));
+ assert.ok(plan.dates.some(m=>m.kind==='weekday'));assert.ok(plan.dates.some(m=>m.kind==='year'));
+ assert.throws(()=>convertWatchBinary(input,null),/omit/);
+});
+test('multilingual weekday retains documented non-Chinese subset with warning',()=>{
+ const plan=inspectConversionInput(metricLegacy({fullDate:true,multilingual:true}));
+ assert.equal(plan.dates.find(m=>m.kind==='weekday').base,30);
+ assert.ok(plan.omitted.some(s=>s.includes('alternate language')));
 });

@@ -74,11 +74,11 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
   </div>;
 
   return <div className="template-action-block">
-    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports time, bitmap hands, center covers and recognized sensor digits (steps, calories, heart rate, battery, distance) and separate numeric month/day. Other complications may be missing.</p>
+    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports time, bitmap hands, center covers and recognized sensor digits (steps, calories, heart rate, battery, distance) and separate calendar fields (day, month, month name, weekday and year). Other complications may be missing.</p>
       <label className="partial-opt"><input type="checkbox" checked={allowPartial} disabled={preparing || deviceBusy} onChange={e=>setAllowPartial(e.target.checked)}/> Allow partial conversion</label></>}
     {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
     {error && <p className="diagnostic" role="alert">{error}</p>}
-    {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview · sample time 10:08:32 — not hardware verified. Sensor values in the converted preview are illustrative. Original preview may show a different time, mode or sensor values.</p><p>Preserved: background, {converted.preserved.join(', ')}.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.map(describeOmission).join('; ')}</p>}</>}
+    {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview · sample date Dec 3, 2026 · 10:08:32 — not hardware verified. Sensor values in the converted preview are illustrative. Original preview may show a different time, mode or sensor values.</p><p>Preserved: background, {converted.preserved.join(', ')}.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.map(describeOmission).join('; ')}</p>}</>}
     {prepared && <>
       <p className="auth-confirmed" role="status">File ready — format and SHA-256 checked.</p>
       <p>{Math.ceil(prepared.bytes.length/1024)} KB · {prepared.kind === 'control' ? 'Original reference' : 'Experimental candidate'}</p>
