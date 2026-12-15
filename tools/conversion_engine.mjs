@@ -443,9 +443,13 @@ function convertWatchBinary(bytes,reference,options={}){
 // Direct Studio input, with no fabricated legacy descriptor or intermediate
 // file. The same native writer/preview/round-trip checks serve both paths.
 function compileStudioAnalog({background,hands}){
+  if(!Array.isArray(hands)||hands.length<2)throw Error('Required hand order: hour, minute, optional second');
+  return compileStudioNative({background,hands,fields:[]});
+}
+function compileStudioNative({background,hands,fields=[]}){
   const validImage=(a)=>a&&Number.isInteger(a.width)&&Number.isInteger(a.height)&&a.width>=1&&a.height>=1&&a.width<=454&&a.height<=454&&!(a.width===390&&a.height===390)&&(a.rgba instanceof Uint8Array||a.rgba instanceof Uint8ClampedArray)&&a.rgba.length===a.width*a.height*4;
   if(!validImage(background)||background.width!==454||background.height!==454)throw Error('Studio background must be 454 × 454 RGBA');
-  if(!Array.isArray(hands)||hands.length<2||hands.length>3||hands[0]?.kind!=='hour'||hands[1]?.kind!=='minute'||(hands.length===3&&hands[2]?.kind!=='second'))throw Error('Required hand order: hour, minute, optional second');
+  if(!Array.isArray(hands)||(hands.length!==0&&(hands.length<2||hands.length>3||hands[0]?.kind!=='hour'||hands[1]?.kind!=='minute'||(hands.length===3&&hands[2]?.kind!=='second'))))throw Error('Required hand order: hour, minute, optional second');
   function pack(a){
     if(!validImage(a))throw Error('Invalid Studio bitmap');
     const pixels=new Uint8Array(a.rgba.length);
@@ -458,14 +462,37 @@ function compileStudioAnalog({background,hands}){
     if(!validImage(h)||![h.x,h.y,h.px,h.py].every(Number.isInteger)||h.x<=0||h.x>=454||h.y<=0||h.y>=454||h.px<0||h.px>=h.width||h.py<0||h.py>=h.height)throw Error('Invalid Studio '+h.kind+' pointer geometry');
     resources.push(pack(h));pointers.push({kind:h.kind,index:i+1,x:h.x,y:h.y,px:h.px,py:h.py});
   }
+  const pairs=[],metrics=[],dates=[],seen=new Set();
+  if(!Array.isArray(fields))throw Error('Invalid Studio digital fields');
+  for(const f of fields){
+    const kind=f.kind,isTime=['hour','minute','second'].includes(kind),weekday=kind==='weekday';
+    const sizes={hour:2,minute:2,second:2,battery:3,steps:5,pulse:3,month:2,day:2,weekday:1};
+    if(!Object.hasOwn(sizes,kind)||seen.has(kind))throw Error('Unsupported or duplicate Studio field: '+kind);
+    seen.add(kind);
+    const count=weekday?7:10,alignment=f.alignment??0,spacing=f.spacing??0;
+    if(!Array.isArray(f.glyphs)||f.glyphs.length!==count||!f.glyphs.every(validImage)||![f.x,f.y,spacing,alignment].every(Number.isInteger)||f.x<0||f.y<0||spacing<0||spacing>64||alignment<0||alignment>2)throw Error('Invalid Studio digital field: '+kind);
+    const {width,height}=f.glyphs[0];
+    if(!f.glyphs.every(g=>g.width===width&&g.height===height))throw Error('Nonuniform glyph dimensions: '+kind);
+    if(f.unit&&(!validImage(f.unit)||f.unit.height>height||kind!=='battery'))throw Error('Unsupported unit: '+kind);
+    const maxWidth=sizes[kind]*width+(sizes[kind]-1)*spacing+(f.unit?f.unit.width+spacing:0);
+    if(f.x+maxWidth>454||f.y+height>454)throw Error('Digital field outside canvas: '+kind);
+    const base=resources.length;for(const g of f.glyphs)resources.push(pack(g));
+    const unit=f.unit?resources.push(pack(f.unit))-1:undefined;
+    const descriptor={kind,x:f.x,y:f.y,base,count,width,height,spacing,alignment,maxWidth,pad:kind==='day'||kind==='month',...(unit===undefined?{}:{unit})};
+    if(isTime)pairs.push(descriptor);
+    else if(['month','day','weekday'].includes(kind))dates.push({...descriptor,type:kind==='weekday'?0:metricTypes[kind],...(weekday?{imageSet:true}:{})});
+    else metrics.push({...descriptor,type:metricTypes[kind]});
+  }
+  if(seen.has('hour')!==seen.has('minute')||(!hands.length&&!seen.has('hour'))||(seen.has('second')&&!seen.has('hour')))throw Error('Digital clock requires hour and minute fields');
+  pairs.sort((a,b)=>['hour','minute','second'].indexOf(a.kind)-['hour','minute','second'].indexOf(b.kind));
   const data=join(resources),blocks=scanDial(data);
   if(blocks.length!==resources.length||blocks[0].offset!==0||blocks.at(-1).end!==data.length)throw Error('Studio bitmap stream mismatch');
-  const plan={resolution:454,background:0,pairs:[],hands:pointers,metrics:[],dates:[],progress:[],separator:null,omitted:[],blocks};
+  const plan={resolution:454,background:0,pairs,hands:pointers,metrics,dates,progress:[],separator:null,omitted:[],blocks};
   const result=finishConversion(compilePlan(data,plan,null),fromHex(BASE_SOURCE_HEADER));
   if(result.source.length>2*1024*1024)throw Error('Compiled Studio BIN exceeds 2 MiB transfer limit');
   return {...result,report:{...result.report,sourceModel:'ChronoCraft Studio',targetModel:'GTR 2e'}};
 }
 
-return {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog};
+return {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog,compileStudioNative};
 }
-export const {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog}=createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip});
+export const {parseLegacyClock,compileDigitalClock,encodeRawReference,readReferencePackage,inspectConversionInput,convertWatchBinary,compileStudioAnalog,compileStudioNative}=createConversionEngine({scanDial,legacyIndex,decodeLegacyDial,decodeUIHH,heritageMapping,readZip});
