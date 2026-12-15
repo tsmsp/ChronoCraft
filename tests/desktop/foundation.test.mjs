@@ -120,3 +120,13 @@ test('one library file input, no separate install or reference picker', async()=
  assert.match(library, /onInstall\(prepared,face.filename\)/);
  assert.match(device, /installWatchface\(prepared.bytes, prepared.sha256/);
 });
+
+test('auth key remains mounted before connecting and failed connection reconciles session', async () => {
+ const panel=await read('src/features/device/DevicePanel.tsx');
+ const field=panel.indexOf('id="huami-key"');
+ assert.ok(field >= 0 && field < panel.indexOf('{report && <div className="connection-report">'));
+ assert.equal((panel.match(/id="huami-key"/g)||[]).length,1);
+ assert.match(panel,/setSession\(actual !== null\); publish\(actual\)/);
+ assert.match(panel,/if \(!actual\) \{ setResult\(null\); setSelected\(null\); \}/);
+ assert.match(panel,/Paste Auth Key here/);
+});

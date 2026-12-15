@@ -36,7 +36,7 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
           try {
             const value = await watchConnectionStatus();
             if (alive) { setReport(value); onConnection(value); setSession(value !== null); setStatusWarning(''); }
-          } catch { if (alive) setStatusWarning('Connection status unavailable; retrying.'); }
+          } catch { if (alive) setStatusWarning('Connection status unavailable; use Refresh or Disconnect if it persists.'); }
         })();
         pollTask.current = task;
         try { await task; }
@@ -64,11 +64,30 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     if (!device?.candidate || session) return;
     return operation('Connecting…', async () => {
       setSession(true); publish(null);
-      const value = await connectWatch(device.id);
-      publish(value);
-      if (value.link_state === 'disconnected') {
-        const actual = await watchConnectionStatus();
-        setSession(actual !== null);
+      try {
+        const value = await connectWatch(device.id);
+        publish(value);
+        if (value.link_state !== 'connected') {
+          const actual = await watchConnectionStatus();
+          setSession(actual !== null);
+          if (!actual) {
+            setResult(null); setSelected(null);
+            setError(value.notices.join(' ') || 'Connection failed. Scan again.');
+          } else {
+            publish(actual);
+            setError(value.notices.join(' ') || 'Connection not confirmed. Disconnect before retrying.');
+          }
+        }
+      } catch (e) {
+        // Reconcile with native ownership instead of leaving a phantom session.
+        try {
+          const actual = await watchConnectionStatus();
+          setSession(actual !== null); publish(actual);
+          if (!actual) { setResult(null); setSelected(null); }
+        } catch {
+          setSession(true); setStatusWarning('Native session unknown. Use Disconnect before retrying.');
+        }
+        throw e;
       }
     });
   }
@@ -82,12 +101,12 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
     return operation('Reading device information…', async () => { publish(await inspectWatch()); });
   }
   function authenticate() {
-    if (lock.current || report?.link_state !== 'connected' || report.auth_state !== 'not attempted' || !keyInput.current) return;
+    if (lock.current || statusWarning || report?.link_state !== 'connected' || report.auth_state !== 'not attempted' || !keyInput.current) return;
     const key = keyInput.current.value.trim();
-    keyInput.current.value = '';
     if (!/^(?:0x)?[0-9a-f]{32}$/i.test(key)) {
       setError('Enter the 32-digit hexadecimal auth key for your own watch.'); return;
     }
+    keyInput.current.value = '';
     return operation('Authenticating Huami…', async () => { publish(await authenticateWatch(key)); });
   }
   const canInstall = !busy && !statusWarning && report?.name.toLowerCase() === 'amazfit gtr 2e' && report.link_state === 'connected' && report.auth_state === 'authenticated' && !report.transfer_attempted;
@@ -133,15 +152,19 @@ export function DevicePanel({ transport, onConnection }: { transport: string; on
       </div>}
     </>}
     {session && <div className="connection-actions"><button className="secondary" disabled={!!busy} onClick={() => void refresh()}>Refresh connection status</button><button className="secondary" disabled={!!busy} onClick={() => void disconnect()}>Disconnect</button><button className="secondary" disabled={!!busy || report?.link_state !== 'connected' || report.notices.some(n => n.startsWith('Information read interrupted'))} onClick={() => void inspect()}>Read device information (optional)</button></div>}
+    <div className="auth-panel persistent-auth">
+      <h4>Auth Key</h4>
+      <label htmlFor="huami-key">Existing Zepp key · 32 hexadecimal digits</label>
+      <div className="conversion-actions">
+        <input id="huami-key" ref={keyInput} type="password" autoComplete="off" spellCheck={false} maxLength={34} disabled={!!busy} placeholder="Paste Auth Key here" />
+        <button className="primary" disabled={!!busy || !!statusWarning || report?.link_state !== 'connected' || report?.auth_state !== 'not attempted'} onClick={() => void authenticate()}>Authenticate</button>
+      </div>
+      <p>{report?.link_state !== 'connected' ? '1. Scan and connect your watch. You can paste your key now.' : report.auth_state === 'authenticated' ? 'Authenticated. The key is not stored.' : report.auth_state === 'not attempted' ? '2. Click Authenticate using the existing key.' : 'Disconnect and reconnect before authenticating again.'}</p>
+    </div>
     {report && <div className="connection-report">
       <h3>{report.name}</h3>
       {report.link_state === 'unknown' && <p className="diagnostic">Current connection is unconfirmed. No additional native status probes after timeout. Use Disconnect before reconnecting.</p>}
       <p><strong>BLE link:</strong> {report.link_state} (last checked) · <strong>Huami authentication:</strong> {report.auth_state}</p>
-      {report.link_state === 'connected' && report.auth_state === 'not attempted' && <div className="auth-panel">
-        <h4>Authenticate your watch</h4><p>Use the existing auth key from your own Zepp-paired watch. No pairing reset, key replacement, or firmware update. Key is not stored.</p>
-        <label htmlFor="huami-key">Auth key (32 hexadecimal digits)</label>
-        <div className="conversion-actions"><input id="huami-key" ref={keyInput} type="password" autoComplete="off" spellCheck={false} maxLength={34} disabled={!!busy} placeholder="Enter auth key" /><button className="primary" disabled={!!busy} onClick={() => void authenticate()}>Authenticate</button></div>
-      </div>}
       {report.link_state === 'connected' && report.auth_state === 'authenticated' && <p className="auth-confirmed" role="status">Authenticated — watch acknowledged the challenge response.</p>}
       <details className="device-diagnostics"><summary>Device diagnostics</summary><dl className="device-info">{Object.entries(report.information).map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value ?? 'Not reported'}</dd></div>)}</dl>
       <p>{report.services.length} cached GATT service(s) from initial connection. Available even if the link later drops; device information is optional.</p>
