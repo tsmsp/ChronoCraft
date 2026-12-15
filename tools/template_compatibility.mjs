@@ -37,7 +37,7 @@ async function nativeInfo(source,dial,archiveVerified) {
   const resolution=fullSizes.length===1?fullSizes[0]:null;
   const sha256=await digest(source);
   const extra={sha256,resources:blocks.length,archiveVerified,sourceBytes:source.length};
-  if(sha256===CONTROL)return result('control','Heritage original',454,'Exact reference BIN; eligible for the restricted installer.',extra);
+  if(sha256===CONTROL)return result('control','Heritage original',454,'Exact reference BIN; eligible for experimental installation.',extra);
   if(resolution===454)return result('native-candidate','GTR 2 / 2e candidate',454,'UIHH v2 decoded successfully; 454 px resource found. Exact device compatibility and installation remain unverified.',extra);
   return result('native-other','UIHH v2 / target unknown',resolution,'Native family detected but a unique 454 px canvas could not be established.',extra);
 }
@@ -50,11 +50,18 @@ export async function inspectTemplate(bytes) {
       return await nativeInfo(source,dial,true);
     }
     if(magic(bytes)==='UIHH')return await nativeInfo(bytes,decodeUIHH(bytes),false);
-    if([78,79].includes(bytes[0])&&bytes.length>=9){
-      const dial=decodeLegacyDial(bytes);
+    const unpacked=String.fromCharCode(...bytes.subarray(0,6))==='HMDIAL';
+    if(unpacked||([78,79].includes(bytes[0])&&bytes.length>=9)){
+      let dial;
+      try { dial=decodeLegacyDial(bytes); }
+      catch(error) {
+        if(unpacked) return result('unknown','HMDIAL — unpacked',null,error.message+'. Preview recovery alone does not establish conversion support.');
+        throw error;
+      }
       const index=legacyIndex(dial,scanDial(dial));
       if(index?.resolution===454)return result('convert-47','GTR 1 — 47 mm',454,'Legacy HMDIAL; experimental digital conversion available. Direct installation not supported.',{resources:index.resourceCount});
       if(index?.resolution===390)return result('convert-42','GTR 1 — 42 mm',390,'Legacy HMDIAL; conversion and scaling required, not implemented.',{resources:index.resourceCount});
+      return result('unknown','HMDIAL — legacy',null,'Indexed HMDIAL recognized but target resolution is unknown.',{resources:index?.resourceCount});
     }
     return result('unknown','Unknown model',null,'Unsupported or unidentified binary. Do not install directly.');
   }catch(error){

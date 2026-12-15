@@ -78,3 +78,5 @@ Each phase requires validation before progression. Physical display of the offic
 - v0.8 workspace UI: one import input, in-memory preparation and conversion for the selected template, reference resolved from imported official Heritage ZAB, diagnostics collapsed. Unsupported formats remain explicitly blocked. No Bluetooth protocol changes. The three reported unsupported binaries still require real sample inspection before decoder expansion. Hardware QA and full Mac build pending.
 
 - v0.8.1 UI hotfix: auth key is always mounted (masked, not persisted), including before BLE connect; failed connect reconciles native session and allows a fresh scan after confirmed cleanup. Actual Bluetooth failure cause not yet established. No native transport or protocol changes.
+
+- v0.8.2: screenshot shows unpacked HMDIAL magic. Recognize unpacked legacy streams with the existing verified index, share the same conversion decoder, distinguish unsupported index variants, constrain preview images. Actual three BIN samples and physical installation still unverified; no native protocol or authentication changes.

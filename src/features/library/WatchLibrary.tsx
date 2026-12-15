@@ -59,7 +59,7 @@ function TemplateActions({face, reference, canInstall, installReason, deviceBusy
 
   if (!native && !legacy) return <div className="template-action-block">
     <strong>Installation unavailable</strong>
-    <p>{face.template.kind === 'convert-42' ? 'This 390 px template requires a scaling and conversion engine that is not implemented.' : 'This binary format or target is not supported by the current decoder. A recovered image does not establish watch compatibility.'}</p>
+    <p>{face.template.kind === 'convert-42' ? 'This 390 px template requires a scaling and conversion engine that is not implemented.' : 'The current decoder cannot convert this template. See File details for the detected format and reason. A recovered image is not an installable watch face.'}</p>
   </div>;
 
   return <div className="template-action-block">

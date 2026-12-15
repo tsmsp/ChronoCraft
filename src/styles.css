@@ -23,3 +23,6 @@ main{padding:30px clamp(18px,3vw,38px);min-width:0}.header,.section-top{display:
 @media(max-width:940px){.unified-library .library-grid{grid-template-columns:1fr}}
 
 .persistent-auth{max-width:620px}.persistent-auth .conversion-actions{align-items:center}.persistent-auth input[type=password]{flex:1;min-width:190px}.persistent-auth p{font-size:12px}
+
+/* Bound intrinsic bitmap sizes inside fixed-height preview slots. */
+.thumbnail,.detail-preview{min-height:0;min-width:0;overflow:hidden;grid-template:minmax(0,1fr)/minmax(0,1fr)}.thumbnail img,.detail-preview img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}

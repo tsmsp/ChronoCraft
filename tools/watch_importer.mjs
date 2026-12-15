@@ -69,6 +69,13 @@ export function scanDial(data){
 }
 // Observed legacy HMDIAL format: QuickLZ frames without the 40-byte UIHH envelope.
 export function decodeLegacyDial(bytes){
+  if(bytes.length>64*1024*1024)throw Error('Legacy input limit exceeded');
+  // Some distributions already contain the unpacked HMDIAL payload.
+  // Accept it only when the existing resource index validates every offset.
+  if(String.fromCharCode(...bytes.subarray(0,6))==='HMDIAL'){
+    if(!legacyIndex(bytes,scanDial(bytes)))throw Error('Unpacked HMDIAL detected; resource index variant not supported');
+    return bytes;
+  }
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   let p=0,n=0;
   while(p+9<=bytes.length){
