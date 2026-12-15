@@ -43,11 +43,22 @@ function parseAnalog(group,blocks,omitted){
     if(center)exact(center,[1,2]);
     const x=227+(center?signed(center,1):0),y=227+(center?signed(center,2):0);
     if(!b||index===0||px>=b.width||py>=b.height||x<0||x>=454||y<0||y>=454||b.width>454||b.height>454)throw Error('Unsupported '+kind+' pointer geometry');
-    for(const f of hand)if(![3,5].includes(f.tag))omitted.push(kind+' hand field '+f.tag);
-    hands.push({kind,index,px,py,x,y});
+    // For bitmap hands, the legacy vector color and outline are not
+    // consumed by the image renderer. Do not label zero/default values as lost.
+    for(const f of hand)if(![3,5].includes(f.tag)&&!([1,2].includes(f.tag)&&f.wire===0&&f.value===0n))omitted.push(kind+' hand field '+f.tag);
+    const coverTag={hour:5,minute:6,second:4}[kind];
+    let cover;
+    if(fs.some(f=>f.tag===coverTag)){
+      const layer=sub(fs,coverTag);
+      exact(layer,[1,2,3]);
+      const cx=number(layer,1),cy=number(layer,2),ci=number(layer,3),asset=blocks[ci];
+      if(!asset||ci===0||cx+asset.width>454||cy+asset.height>454)throw Error('Unsupported '+kind+' center cover geometry');
+      cover={index:ci,x:cx,y:cy};
+    }
+    hands.push({kind,index,px,py,x,y,...(cover?{cover}:{})});
   }
   if(!hands.some(h=>h.kind==='hour')||!hands.some(h=>h.kind==='minute'))throw Error('Analog hour and minute pointers required');
-  for(const f of fs)if(![1,2,3].includes(f.tag))omitted.push('analog overlay field '+f.tag);
+  for(const f of fs)if(![1,2,3].includes(f.tag)&&!hands.some(h=>h.cover&&{hour:5,minute:6,second:4}[h.kind]===f.tag))omitted.push('analog overlay field '+f.tag);
   return hands;
 }
 function parseLegacyClock(data){
@@ -96,7 +107,13 @@ function parseLegacyClock(data){
 function bitmap(w,h,pixels){return join([Uint8Array.from([66,77,255,255]),le(w),le(h),le(32),le(24),le(1),pixels]);}
 function previewBitmap(data,plan){
   const bg=plan.blocks[0],pixels=data.slice(bg.start,bg.end);
-  for(let i=3;i<pixels.length;i+=4)pixels[i]=255;
+  // Transparent background pixels are composited over black, not made
+  // opaque with their hidden RGB values. Preserve the source bitmap on export.
+  for(let i=0;i<pixels.length;i+=4){
+    const a=pixels[i+3];
+    if(a!==255)for(let k=0;k<3;k++)pixels[i+k]=Math.round(pixels[i+k]*a/255);
+    pixels[i+3]=255;
+  }
   function draw(index,x,y){const b=plan.blocks[index];for(let row=0;row<b.height;row++)for(let col=0;col<b.width;col++){
     const a=b.start+(row*b.width+col)*4,j=((y+row)*454+x+col)*4,alpha=data[a+3];
     for(let k=0;k<3;k++)pixels[j+k]=Math.round((data[a+k]*alpha+pixels[j+k]*(255-alpha))/255);
@@ -113,6 +130,7 @@ function previewBitmap(data,plan){
       const a=b.start+(sy*b.width+sx)*4,j=(y*454+x)*4,alpha=data[a+3];
       for(let k=0;k<3;k++)pixels[j+k]=Math.round((data[a+k]*alpha+pixels[j+k]*(255-alpha))/255);
     }
+    if(h.cover)draw(h.cover.index,h.cover.x,h.cover.y);
   }
   const out=new Uint8Array(306*306*4);
   for(let y=0;y<306;y++)for(let x=0;x<306;x++){const i=(Math.floor(y*454/306)*454+Math.floor(x*454/306))*4;out.set(pixels.subarray(i,i+4),(y*306+x)*4);}
@@ -149,7 +167,8 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
     const point=join([num(1,h.px),num(2,h.py)]);
     const pointer=join([msg(1,point),num(2,add(h.index))]);
     const fullCircle=Uint8Array.of(0x3d,0,0,0xb4,0x43);
-    return msg({hour:1,minute:2,second:3}[h.kind],join([num(1,h.x),num(2,h.y),msg(4,pointer),fullCircle]));
+    const cover=h.cover?msg(5,join([msg(1,join([num(1,h.cover.x),num(2,h.cover.y)])),num(2,add(h.cover.index))])):null;
+    return msg({hour:1,minute:2,second:3}[h.kind],join([num(1,h.x),num(2,h.y),msg(4,pointer),...(cover?[cover]:[]),fullCircle]));
   });
   const bg=referenceDial===null?fromHex(BASE_BACKGROUND):referenceDial.slice(64,76);
   const time=join([...(entries.length?[msg(1,join(entries))]:[]),...(pointers.length?[msg(2,join(pointers))]:[])]);
@@ -162,7 +181,7 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   const dial=join([prefix,...offsets,new Uint8Array(pad).fill(255),...bitmaps]);
   const result=scanDial(dial);
   if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
-  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.map(h=>'analog '+h.kind)],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
+  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.flatMap(h=>['analog '+h.kind,...(h.cover?[h.kind+' center cover']:[])])],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
 }
 function encodeRawReference(dial,reference){
   if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');

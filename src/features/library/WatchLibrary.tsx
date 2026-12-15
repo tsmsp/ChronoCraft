@@ -6,6 +6,12 @@ import { prepareControlFile } from '../device/prepare-control';
 import type { PreparedWatchface } from '../device/prepare-control';
 import type { TransferProgress } from '../../services/native-runtime';
 
+// Keep raw engine diagnostics, but describe well-known legacy groups in the UI.
+const describeOmission = (value: string) => {
+  const groups: Record<string,string> = {'4':'Activity / health','5':'Calendar','6':'Weather','7':'Step progress','8':'Status icons','9':'Battery','15':'Day progress','16':'Shortcuts'};
+  const match=/^legacy group (\d+)$/.exec(value);
+  return match && groups[match[1]] ? groups[match[1]] : value;
+};
 const labels = {
   control: 'Original Heritage',
   'native-candidate': 'Native candidate',
@@ -31,7 +37,7 @@ interface TransferProps {
 
 function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall}: Pick<TransferProps,'canInstall'|'installReason'|'deviceBusy'|'onInstall'> & {face: WatchFace}) {
   const [prepared, setPrepared] = useState<PreparedWatchface | null>(null);
-  const [converted, setConverted] = useState<{url:string; omitted:string[]} | null>(null);
+  const [converted, setConverted] = useState<{url:string; omitted:string[]; preserved:string[]} | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -49,13 +55,13 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
       } else {
         const plan = await planTemplateConversion(face.filename,face.original);
         if (plan.omitted.length && !allowPartial) {
-          setError('Partial conversion would omit: '+plan.omitted.join('; ')+'. Enable Allow partial conversion to continue.');
+          setError('Partial conversion would omit: '+plan.omitted.map(describeOmission).join('; ')+'. Enable Allow partial conversion to continue.');
           return;
         }
         const result = await convertTemplateFile(face.filename,face.original,allowPartial);
         const preview = await previewAsset(result.preview);
         const candidate = await prepareControlFile(new File([new Uint8Array(result.source)],'converted-gtr2.bin'));
-        setConverted({url:preview,omitted:result.report.omitted});
+        setConverted({url:preview,omitted:result.report.omitted,preserved:result.report.converted});
         setPrepared(candidate);
       }
     } catch (e) { setError(String(e)); }
@@ -68,11 +74,11 @@ function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall
   </div>;
 
   return <div className="template-action-block">
-    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports digital time and bitmap analog hands in recognized layouts. Other complications may be missing.</p>
+    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Supports digital time, bitmap analog hands and center covers in recognized layouts. Other complications may be missing.</p>
       <label className="partial-opt"><input type="checkbox" checked={allowPartial} disabled={preparing || deviceBusy} onChange={e=>setAllowPartial(e.target.checked)}/> Allow partial conversion</label></>}
     {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
     {error && <p className="diagnostic" role="alert">{error}</p>}
-    {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview — not hardware verified.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.join('; ')}</p>}</>}
+    {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview · sample time 10:08:32 — not hardware verified. Original preview may show a different time, mode or sensor values.</p><p>Preserved: background, {converted.preserved.join(', ')}.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.map(describeOmission).join('; ')}</p>}</>}
     {prepared && <>
       <p className="auth-confirmed" role="status">File ready — format and SHA-256 checked.</p>
       <p>{Math.ceil(prepared.bytes.length/1024)} KB · {prepared.kind === 'control' ? 'Original reference' : 'Experimental candidate'}</p>
