@@ -72,8 +72,8 @@ function parseAnalog(group,blocks,omitted){
 }
 // Legacy Number bounding boxes and target System.Activity bitmap digits.
 // Only validated ten-glyph integer fields. Preserve unsupported subfields as omissions.
-const metricTypes={battery:1,steps:2,calories:3,pulse:4,distance:6,month:1,day:2,year:0};
-const metricDigits={battery:3,steps:5,calories:4,pulse:3,distance:5,month:2,day:2,year:4};
+const metricTypes={battery:1,steps:2,calories:3,pulse:4,distance:6,temperature:8,month:1,day:2,year:0};
+const metricDigits={battery:3,steps:5,calories:4,pulse:3,distance:5,temperature:2,month:2,day:2,year:4};
 function metricNumber(fs,blocks,kind,extras={}){
   exact(fs,[1,2,3,4,5,6,7,8]);
   const left=number(fs,1),top=number(fs,2),right=number(fs,3),bottom=number(fs,4);
@@ -82,21 +82,22 @@ function metricNumber(fs,blocks,kind,extras={}){
   const font=blocks.slice(base,base+10),w=font[0].width,h=font[0].height;
   if(!font.every(b=>b.width===w&&b.height===h))throw Error('Variable-size number font');
   if(w+spacing<=0)throw Error('Invalid overlapping numeric glyphs');
-  const extraImages=[extras.decimal,extras.unit].filter(i=>i!==undefined);
-  for(const i of extraImages)if(!blocks[i]||i===0||blocks[i].height>h)throw Error('Unsupported decimal/unit resource');
+  const extraImages=[extras.decimal,extras.unit,extras.minus].filter(i=>i!==undefined);
+  for(const i of [...extraImages,...(extras.noData!==undefined?[extras.noData]:[])])if(!blocks[i]||i===0||blocks[i].height>(kind==='temperature'?h+12:h))throw Error('Unsupported numeric symbol resource');
+  const drawHeight=Math.max(h,...extraImages.map(i=>blocks[i].height),...(extras.noData!==undefined?[blocks[extras.noData].height]:[]));
   const maxWidth=metricDigits[kind]*w+(metricDigits[kind]-1)*spacing+extraImages.reduce((sum,i)=>sum+blocks[i].width+spacing,0);
   const horizontal=align&14,vertical=align&112;
-  const excessWidth=Math.max(0,maxWidth-(right-left+1)),excessHeight=Math.max(0,h-(bottom-top+1));
+  const excessWidth=Math.max(0,maxWidth-(right-left+1)),excessHeight=Math.max(0,drawHeight-(bottom-top+1));
   // Legacy rendering treats the box as an alignment rectangle, not a clip.
   // Keep the relaxation bounded: distance rounding by one pixel, battery
   // by one digit horizontally and up to four pixels vertically.
-  const widthTolerance=kind==='battery'?w+spacing:kind==='distance'?1:0;
-  const heightTolerance=kind==='battery'?4:0;
+  const widthTolerance=kind==='battery'?w+spacing:kind==='distance'?1:kind==='temperature'?3:0;
+  const heightTolerance=kind==='battery'?4:kind==='temperature'?12:0;
   if(![0,2,4,8].includes(horizontal)||![0,16,32,64].includes(vertical)||(align&~126)||excessWidth>widthTolerance||excessHeight>heightTolerance)throw Error('Unsupported numeric alignment or width');
   const alignment=horizontal===2?0:horizontal===4?2:1;
   const x=Math.max(left,alignment===2?right-maxWidth+1:alignment===1?Math.floor((left+right-maxWidth)/2):left);
-  const y=Math.max(top,vertical===32?bottom-h+1:vertical===16?top:Math.floor((top+bottom-h)/2));
-  if(x<0||y<0||x+maxWidth>454||y+h>454)throw Error('Numeric field outside canvas');
+  const y=Math.max(top,vertical===32?bottom-drawHeight+1:vertical===16?top:Math.floor((top+bottom-drawHeight)/2));
+  if(x<0||y<0||x+maxWidth>454||y+drawHeight>454)throw Error('Numeric field outside canvas');
   return {kind,type:metricTypes[kind],base,count,width:w,height:h,x,y,spacing,alignment,maxWidth,...extras,...(excessWidth||excessHeight?{expanded:true,excessWidth,excessHeight}:{})};
 }
 function parseMetrics(groups,blocks,omitted){
@@ -120,11 +121,61 @@ function parseMetrics(groups,blocks,omitted){
         if(wrapped)for(const f of outer)if(!(kind==='distance'?[1,2,3]:[1]).includes(f.tag))omitted.push(kind+' formatting field '+f.tag);
       }catch(error){omitted.push(kind+' digits ('+error.message+')');handled.add(tag);}
     }
-    for(const f of fs)if(!handled.has(f.tag))omitted.push((groupTag===4?'activity':'battery')+' field '+f.tag);
+    for(const f of fs)if(!handled.has(f.tag)&&!(groupTag===4&&f.tag===12)&&!(groupTag===9&&f.tag===3))omitted.push((groupTag===4?'activity':'battery')+' field '+f.tag);
   }
   read(4,[[2,'calories',false],[3,'pulse',false],[4,'distance',true],[5,'steps',true]]);
   read(9,[[1,'battery',false]]);
+  if(groups.has(6)){
+    const weather=fields(groups.get(6));
+    for(const f of weather)if(f.tag!==2)omitted.push(f.tag===1?'weather icon set (legacy weather-code mapping not established)':'weather field '+f.tag);
+    if(weather.some(f=>f.tag===2)){
+      try{
+        const temp=sub(weather,2),extras={};
+        if(temp.some(f=>f.tag===3)){
+          const symbols=sub(temp,3);
+          for(const [tag,name] of [[2,'minus'],[3,'unit'],[4,'noData']]){
+            if(symbols.some(f=>f.tag===tag)){const id=number(symbols,tag);if(id!==0)extras[name]=id;}
+          }
+          for(const f of symbols)if(![2,3,4].includes(f.tag)&&!(f.tag===1&&f.wire===0&&f.value===0n))omitted.push('temperature symbol field '+f.tag);
+        }
+        const metric=metricNumber(sub(temp,1),blocks,'temperature',extras);
+        metrics.push(metric);
+        if(metric.expanded)omitted.push('temperature bounding box expanded (alignment approximate; '+metric.excessWidth+'px horizontal, '+metric.excessHeight+'px vertical)');
+        for(const f of temp)if(![1,3].includes(f.tag))omitted.push('temperature field '+f.tag);
+      }catch(error){omitted.push('temperature digits ('+error.message+')');}
+    }
+  }
   return metrics;
+}
+// Legacy per-image coordinates become cumulative GTR2 Activity.ImageProgress.
+// The legacy reference scales pulse over 150 and battery over 150; the
+// GTR2 reference uses 250 and 100 respectively. Preserve thresholds as
+// closely as possible via transparent slots, not by fixing a sensor value.
+function parseProgress(groups,blocks,omitted){
+  const result=[];
+  for(const [groupTag,tag,kind,targetMax] of [[4,12,'pulse',250],[9,3,'battery',100]]){
+    if(!groups.has(groupTag))continue;
+    const fs=fields(groups.get(groupTag));
+    if(!fs.some(f=>f.tag===tag))continue;
+    try{
+      const layer=sub(fs,tag),base=number(layer,1);
+      const coords=layer.filter(f=>f.tag===2).map(f=>{if(f.wire!==2)throw Error('Invalid progress coordinate');const p=fields(f.value);exact(p,[1,2]);return {x:number(p,1),y:number(p,2)};});
+      const count=coords.length;
+      if(layer.some(f=>![1,2].includes(f.tag))||count<2||count>16||base===0||base+count>blocks.length)throw Error('Unsupported progress set');
+      if(coords.some((p,i)=>p.x+blocks[base+i].width>454||p.y+blocks[base+i].height>454))throw Error('Progress image outside canvas');
+      const targetCount=Math.max(2,Math.round(targetMax*count/150)+1);
+      const slots=Array.from({length:targetCount},()=>null);
+      for(let i=0;i<count;i++){
+        const at=Math.round(i*150/count/targetMax*(targetCount-1));
+        if(at>=targetCount)continue;
+        if(slots[at]!==null)throw Error('Overlapping progress thresholds');
+        slots[at]={index:base+i,...coords[i]};
+      }
+      result.push({kind,type:metricTypes[kind],targetMax,slots});
+      omitted.push(kind+' graphic thresholds approximated from legacy scale; verify on watch');
+    }catch(error){omitted.push(kind+' graphic ('+error.message+')');}
+  }
+  return result;
 }
 // Calendar fields are dynamic. Month names are indexed 1–12 by the
 // target's image-per-value mode; weekday uses the 0–6 single-digit selector.
@@ -197,9 +248,10 @@ function parseLegacyClock(data){
   if(cursor!==total||!groups.has(2)||(!groups.has(3)&&!groups.has(10)))throw Error('Legacy background or supported clock group missing');
   const bg=fields(groups.get(2)),background=sub(bg,1);exact(background,[1,2,3]);
   if(number(background,1)!==0||number(background,2)!==0||number(background,3)!==0)throw Error('Unsupported background mapping');
-  const omitted=[...groups.keys()].filter(k=>![2,3,4,5,9,10].includes(k)).map(k=>'legacy group '+k);
+  const omitted=[...groups.keys()].filter(k=>![2,3,4,5,6,9,10].includes(k)).map(k=>'legacy group '+k);
   for(const f of bg)if(![1,3].includes(f.tag))omitted.push('background field '+f.tag);
   const metrics=parseMetrics(groups,blocks,omitted);
+  const progress=parseProgress(groups,blocks,omitted);
   const dates=parseCalendar(groups,blocks,omitted);
   const hands=groups.has(10)?parseAnalog(groups.get(10),blocks,omitted):[];
   const time=groups.has(3)?fields(groups.get(3)):[],pairs=[];
@@ -222,7 +274,7 @@ function parseLegacyClock(data){
     separator={x,y,base};
   }
   for(const f of time)if(![1,2,3,10].includes(f.tag))omitted.push('time field '+f.tag+(f.tag===4?' (AM/PM; output uses 24h)':''));
-  return {resolution:454,background:0,pairs,hands,metrics,dates,separator,omitted,blocks};
+  return {resolution:454,background:0,pairs,hands,metrics,dates,progress,separator,omitted,blocks};
 }
 function bitmap(w,h,pixels){return join([Uint8Array.from([66,77,255,255]),le(w),le(h),le(32),le(24),le(1),pixels]);}
 function previewBitmap(data,plan){
@@ -240,11 +292,16 @@ function previewBitmap(data,plan){
   }}
   // Fixed illustrative values only for the thumbnail, never encoded as
   // constants in the watch face. Firmware System.Activity supplies live data.
+  const samples={battery:'68',steps:'6200',calories:'320',pulse:'189',distance:'6.20',temperature:'-3',month:'12',day:'03',year:'2026'};
+  for(const p of plan.progress){
+    const end=Math.min(p.slots.length-1,Math.floor(Number(samples[p.kind])*(p.slots.length-1)/p.targetMax));
+    for(const slot of p.slots.slice(0,end+1))if(slot)draw(slot.index,slot.x,slot.y);
+  }
   for(const m of [...plan.metrics,...plan.dates]){
     if(m.imageSet){draw(m.base+(m.kind==='month name'?11:3),m.x,m.y);continue;}
-    const sample={battery:'68',steps:'6200',calories:'320',pulse:'72',distance:'6.20',month:'12',day:'03',year:'2026'}[m.kind];
+    const sample=m.kind==='temperature'&&m.minus===undefined?'3':samples[m.kind];
     const digits=(m.kind==='month'||m.kind==='day')&&!m.pad?String(Number(sample)):sample;
-    const indices=[...digits].map(d=>d==='.'?m.decimal:m.base+Number(d));
+    const indices=[...digits].map(d=>d==='.'?m.decimal:d==='-'?m.minus:m.base+Number(d));
     if(m.unit!==undefined)indices.push(m.unit);
     const width=indices.reduce((n,i)=>n+plan.blocks[i].width,0)+(indices.length-1)*m.spacing;
     let x=m.x+(m.alignment===2?m.maxWidth-width:m.alignment===1?Math.floor((m.maxWidth-width)/2):0);
@@ -311,14 +368,27 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   // Activity type is the actual sensor selector, field 5 = digit descriptor.
   function metricText(m){
     const language=(id,count)=>join([num(1,2),msg(2,join([num(1,id),num(2,count)]))]);
-    const image=join([num(1,m.x),num(2,m.y),msg(4,language(sets.get(setKey(m)),m.count)),...(m.decimal!==undefined?[num(5,add(m.decimal))]:[]),...(m.unit!==undefined?[msg(6,language(add(m.unit),1))]:[])]);
+    const image=join([num(1,m.x),num(2,m.y),msg(4,language(sets.get(setKey(m)),m.count)),...(m.decimal!==undefined?[num(5,add(m.decimal))]:[]),...(m.unit!==undefined?[msg(6,language(add(m.unit),1))]:[]),...(m.minus!==undefined?[num(7,add(m.minus))]:[]),...(m.noData!==undefined?[num(3,add(m.noData))]:[])]);
     return join([msg(1,image),num(3,m.alignment),signedNum(4,m.spacing),num(5,m.pad?1:0),...(m.kind==='month name'?[num(6,1)]:[])]);
   }
   const date=join(plan.dates.map(m=>m.kind==='weekday'?msg(2,join([num(2,1),msg(3,metricText(m))])):msg(1,join([num(1,m.type),num(2,1),msg(3,metricText(m))]))));
-  const system=join([...(date.length?[msg(2,date)]:[]),...plan.metrics.map(m=>{
-    const digit=join([num(2,1),msg(3,metricText(m))]);
-    return msg(3,join([num(1,m.type),msg(5,digit)]));
-  })]);
+  const activity=new Map();
+  for(const m of plan.metrics){
+    const digit=msg(5,join([num(2,1),msg(3,metricText(m))]));
+    if(!activity.has(m.type))activity.set(m.type,[]);
+    activity.get(m.type).push(digit);
+  }
+  for(const p of plan.progress){
+    const first=bitmaps.length+1,coords=[];
+    for(const slot of p.slots){
+      if(slot){const b=plan.blocks[slot.index];bitmaps.push(data.slice(b.offset,b.end));coords.push(msg(1,join([num(1,slot.x),num(2,slot.y)])));}
+      else {bitmaps.push(bitmap(1,1,new Uint8Array(4)));coords.push(msg(1,join([num(1,0),num(2,0)])));}
+    }
+    const graphic=msg(4,join([...coords,msg(2,join([num(1,first),num(2,p.slots.length)])),num(3,1)]));
+    if(!activity.has(p.type))activity.set(p.type,[]);
+    activity.get(p.type).push(graphic);
+  }
+  const system=join([...(date.length?[msg(2,date)]:[]),...Array.from(activity,([type,parts])=>msg(3,join([num(1,type),...parts])))]);
   const params=join([bg,time,system]);
   const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)])),...(system.length?[msg(5,join([num(1,bg.length+time.length),num(2,system.length)]))]:[])]);
   const head=referenceDial===null?fromHex(BASE_DIAL_HEADER):referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
@@ -328,7 +398,7 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
   const dial=join([prefix,...offsets,new Uint8Array(pad).fill(255),...bitmaps]);
   const result=scanDial(dial);
   if(result.length!==bitmaps.length||result.at(-1).end!==dial.length||!result.every((b,i)=>b.offset-tableEnd===new DataView(offsets[i].buffer).getUint32(0,true)))throw Error('Target resource index validation failed');
-  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.flatMap(h=>['analog '+h.kind,...(h.cover?[h.kind+' center cover']:[])]),...plan.metrics.map(m=>m.kind+' digits'),...plan.dates.map(m=>m.imageSet?m.kind+' images':m.kind+' digits')],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
+  return {dial,report:{experimental:true,deviceValidated:false,sourceModel:'GTR 47 mm',targetModel:'GTR 2',converted:[...plan.pairs.map(p=>p.kind),...plan.hands.flatMap(h=>['analog '+h.kind,...(h.cover?[h.kind+' center cover']:[])]),...plan.metrics.map(m=>m.kind+' digits'),...plan.dates.map(m=>m.imageSet?m.kind+' images':m.kind+' digits'),...plan.progress.map(p=>p.kind+' graphic')],separator:Boolean(plan.separator),omitted:plan.omitted,resources:result.length,referenceIdentityRetained:true}};
 }
 function encodeRawReference(dial,reference){
   if(reference.length<40||String.fromCharCode(...reference.subarray(0,4))!=='UIHH')throw Error('Invalid UIHH reference');

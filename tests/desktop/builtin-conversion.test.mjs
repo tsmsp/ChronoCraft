@@ -250,3 +250,34 @@ test('real MD254 distance and battery geometry retain numeric bindings',()=>{
  const out=convertWatchBinary(md254Geometry(),null,{allowPartial:true});
  assert.ok(out.report.converted.includes('distance digits'));assert.ok(out.report.converted.includes('battery digits'));
 });
+
+// MD254's exact descriptor groups and resource geometry, with synthetic pixels.
+// The private original bitmap data is deliberately not committed.
+function md254ExactDescriptors(){
+ const prefix=Uint8Array.from('484d4449414c00ffffffff06ffffffff28008cea000001bcffffffffffffffffffffffffffffffffffffffffffffffffffffffff7e00000044000000400000000a0508a60410771204080010101a040810105822040868107e2a0508e6011058320508be02102f3a0508ed02101e4205088b0310244a0508af03104182010508f00310360a060800100018001a060800100018010a160a0908980210761802200a120908d60210761802200a12180a0a088f0210d7011802200a120a08cd0210d7011802200a1a180a0a08910210b402180c200a120a08b30210b402180c200a220a089e0310b401182220231a13084d108402189a0120a202284230023816400a22190a13084c10cf0118ce0120ee01284230003816400a102118202a150a13084f109f0118d00120c101284230023816400a3a0708b201105d185b622a082f120608a80110f801120608a80110f801120608a101109b02120608a101109b021206089b01109b0268210a270a21120a08c401109003185c200c1a13085e108a0318da0120b303284830043816400a18012001120a08bb0110a503186820072a210a1f0a1d08fb0110930318c90220ae03284830ffffffffffffffffff013824400a0a0d0a09089902102318342019104d121e0a1208a702105018ea022069284830003850400a1a080800104f184e204f1a1c08be01107a182e202e289c0230c903381140c3e0a1f80f48b401505a0a0a0a0608f30110b901106f120a0a0608ec0110d601102e220a0a0608930310e80110700a1108201078185e209001284830003824400a1a2c08711205080410fc011205080210e8011205080110d7011205080110c4011205080110b2011205080210a1010a0c0a0a082e108d0118b4012036120c0a0a082710f70118c70120741a0b0a090886021017187f2055220b0a090802109e011823206d'.match(/../g),x=>parseInt(x,16));
+ assert.equal(prefix.length,682);
+ const runs=[[1,454,454],[1,266,266],[10,59,80],[10,32,43],[10,24,30],[1,11,30],[1,1,1],[2,41,55],[10,17,28],[1,25,15],[2,80,73],[2,84,73],[1,59,81],[26,30,30],[1,22,37],[1,14,37],[10,17,28],[1,110,110],[1,26,42],[12,54,22],[7,67,17],[1,18,20],[1,20,20],[1,22,18],[1,29,19],[1,33,17],[1,37,19],[1,43,18],[1,46,17]];
+ const images=runs.flatMap(([n,w,h])=>Array.from({length:n},()=>bitmap(w,h)));
+ assert.equal(images.length,119);
+ let offset=2;const table=images.map(b=>{const n=le(offset);offset+=b.length;return n;});
+ return join(prefix,...table,Uint8Array.of(255,255),...images);
+}
+test('MD254 exact descriptors preserve temperature symbols, calendar, numeric metrics and original H graphic',()=>{
+ const input=md254ExactDescriptors(),plan=inspectConversionInput(input);
+ const temp=plan.metrics.find(m=>m.kind==='temperature');
+ assert.deepEqual([temp.base,temp.minus,temp.unit,temp.noData],[80,79,78,79]);
+ assert.deepEqual(plan.dates.map(m=>m.kind),['day','month name','weekday','year']);
+ const pulse=plan.progress.find(p=>p.kind==='pulse');
+ assert.deepEqual(pulse.slots.filter(Boolean).map(x=>x.index),[47,48,49,50,51]);
+ assert.deepEqual(pulse.slots.find(x=>x?.index===51),{index:51,x:155,y:283});
+ assert.ok(plan.progress.some(p=>p.kind==='battery'));
+ const out=convertWatchBinary(input,null,{allowPartial:true});
+ assert.ok(out.report.converted.includes('temperature digits'));
+ assert.ok(out.report.converted.includes('pulse graphic'));
+ assert.ok(out.report.converted.includes('battery graphic'));
+ assert.ok(out.report.converted.includes('year digits'));
+ assert.ok(out.source.length<=2*1024*1024);
+ assert.ok(out.report.omitted.some(s=>s.includes('weather icon set')));
+ const dial=decodeUIHH(out.source),blocks=scanDial(dial);
+ assert.ok(blocks.some(b=>b.width===59&&b.height===81));
+});
