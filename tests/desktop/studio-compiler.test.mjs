@@ -76,12 +76,12 @@ test('native Studio hybrid combines digital clock and analog pointers',()=>{
 
 test('LCD panel and static labels no longer block compilation',()=>{
  const p=doc();
- const d={...digitalDefaults(),kind:'lcd-panel',width:20,height:120};
- p.layers.unshift({...layer('lcd'),digital:d});
+ const d={...digitalDefaults(),kind:'lcd-panel',width:24,height:120};
+ p.layers.unshift({...layer('lcd'),width:24,digital:d});
  assert.equal(planStudioAnalog(p).staticLayers[0].name,'lcd');
  const q=doc();
- q.layers=[{...layer('lcd'),digital:d},{...layer('clock'),digital:{...d,kind:'digital-time'}}];
+ q.layers=[{...layer('lcd'),width:24,digital:d},{...layer('clock'),width:24,digital:{...d,kind:'digital-time'}}];
  assert.equal(planStudio(q).dynamicLayers.length,1);
- q.layers.push({...layer('indicator'),digital:{...d,kind:'status-icon',text:'AM/PM'}});
+ q.layers.push({...layer('indicator'),width:24,digital:{...d,kind:'status-icon',text:'AM/PM'}});
  assert.throws(()=>planStudio(q),/AM\/PM/);
 });
