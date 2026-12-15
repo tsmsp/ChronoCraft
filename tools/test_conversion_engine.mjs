@@ -11,3 +11,10 @@ test('private real 454 sample and Heritage reference',{skip:!(process.env.CHRONO
  const z=await readZip(await readFile(process.env.CHRONO_REFERENCE_ZAB)),dial=await z.read(z.entries.find(e=>e.name==='dial.bin'));
  assert.throws(()=>compileDigitalClock(data,dial),/omit/);const result=compileDigitalClock(data,dial,{allowPartial:true});assert.equal(result.report.deviceValidated,false);assert.equal(result.report.converted.length,3);assert.ok(result.report.omitted.length);
 });
+
+test('built-in baseline matches reference conversion for private sample',{skip:!(process.env.CHRONO_LEGACY_BIN&&process.env.CHRONO_REFERENCE_ZAB)},async()=>{
+ const {convertWatchBinary,readReferencePackage}=await import('./conversion_engine.mjs');
+ const legacy=await readFile(process.env.CHRONO_LEGACY_BIN),reference=await readReferencePackage(await readFile(process.env.CHRONO_REFERENCE_ZAB));
+ const a=convertWatchBinary(legacy,reference,{allowPartial:true}),b=convertWatchBinary(legacy,null,{allowPartial:true});
+ assert.deepEqual(a.source,b.source);
+});
