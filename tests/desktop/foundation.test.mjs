@@ -116,7 +116,8 @@ test('one library file input, no separate install or reference picker', async()=
  assert.doesNotMatch(device, /type="file"/);
  assert.equal((library.match(/type="file"/g)||[]).length,1);
  assert.doesNotMatch(library, /<ConversionPanel/);
- assert.match(library, /reference = items.find/);
+ assert.doesNotMatch(library, /reference = items.find/);
+ assert.match(library, /convertTemplateFile\(face.filename,face.original,allowPartial\)/);
  assert.match(library, /onInstall\(prepared,face.filename\)/);
  assert.match(device, /installWatchface\(prepared.bytes, prepared.sha256/);
 });

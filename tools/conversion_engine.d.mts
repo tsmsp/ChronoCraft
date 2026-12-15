@@ -14,4 +14,4 @@ export interface ConversionResult {
 }
 export function readReferencePackage(bytes: Uint8Array): Promise<ReferencePackage>;
 export function inspectConversionInput(bytes: Uint8Array): ConversionPlan;
-export function convertWatchBinary(bytes: Uint8Array, reference: ReferencePackage, options?: { allowPartial?: boolean }): ConversionResult;
+export function convertWatchBinary(bytes: Uint8Array, reference: ReferencePackage | null, options?: { allowPartial?: boolean }): ConversionResult;

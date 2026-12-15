@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { WatchFace } from '../../domain/watch-face';
 import { downloadOriginal, importWatchFaces, previewAsset } from '../../services/watch-import';
-import { convertTemplateFile } from '../../services/template-inspection';
+import { convertTemplateFile, planTemplateConversion } from '../../services/template-inspection';
 import { prepareControlFile } from '../device/prepare-control';
 import type { PreparedWatchface } from '../device/prepare-control';
 import type { TransferProgress } from '../../services/native-runtime';
@@ -29,7 +29,7 @@ interface TransferProps {
   onInstall: (prepared: PreparedWatchface, filename: string) => Promise<void>;
 }
 
-function TemplateActions({face, reference, canInstall, installReason, deviceBusy, onInstall}: Pick<TransferProps,'canInstall'|'installReason'|'deviceBusy'|'onInstall'> & {face: WatchFace; reference?: WatchFace}) {
+function TemplateActions({face, canInstall, installReason, deviceBusy, onInstall}: Pick<TransferProps,'canInstall'|'installReason'|'deviceBusy'|'onInstall'> & {face: WatchFace}) {
   const [prepared, setPrepared] = useState<PreparedWatchface | null>(null);
   const [converted, setConverted] = useState<{url:string; omitted:string[]} | null>(null);
   const [allowPartial, setAllowPartial] = useState(false);
@@ -41,13 +41,18 @@ function TemplateActions({face, reference, canInstall, installReason, deviceBusy
   const legacy = face.template.kind === 'convert-47';
 
   async function prepare() {
-    if (pending.current || deviceBusy || (!native && (!legacy || !reference || !allowPartial))) return;
+    if (pending.current || deviceBusy || (!native && !legacy)) return;
     pending.current = true; setPreparing(true); setError(''); setPrepared(null); setConverted(null); setConfirmed(false);
     try {
       if (native) {
         setPrepared(await prepareControlFile(new File([new Uint8Array(face.original)],face.filename)));
-      } else if (reference) {
-        const result = await convertTemplateFile(face.filename,face.original,reference.original,allowPartial);
+      } else {
+        const plan = await planTemplateConversion(face.filename,face.original);
+        if (plan.omitted.length && !allowPartial) {
+          setError('Partial conversion would omit: '+plan.omitted.join('; ')+'. Enable Allow partial conversion to continue.');
+          return;
+        }
+        const result = await convertTemplateFile(face.filename,face.original,allowPartial);
         const preview = await previewAsset(result.preview);
         const candidate = await prepareControlFile(new File([new Uint8Array(result.source)],'converted-gtr2.bin'));
         setConverted({url:preview,omitted:result.report.omitted});
@@ -63,10 +68,9 @@ function TemplateActions({face, reference, canInstall, installReason, deviceBusy
   </div>;
 
   return <div className="template-action-block">
-    {legacy && !reference && <p>Import the original official Heritage ZAB using the Import button above to enable experimental conversion. It will be used automatically as the reference.</p>}
-    {legacy && reference && !prepared && <><p>Reference: {reference.filename}. Only supported digital time elements can be converted. Analog hands and other features may be missing.</p>
+    {legacy && !prepared && <><p>Built-in GTR 2e conversion. Only supported digital time elements can be converted. Analog hands and other features may be missing.</p>
       <label className="partial-opt"><input type="checkbox" checked={allowPartial} disabled={preparing || deviceBusy} onChange={e=>setAllowPartial(e.target.checked)}/> Allow partial conversion</label></>}
-    {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy || (legacy && (!reference || !allowPartial))} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
+    {!prepared && <button className="primary action-wide" disabled={preparing || deviceBusy} onClick={()=>void prepare()}>{preparing?'Preparing…':native?'Prepare for installation':'Convert for GTR 2e'}</button>}
     {error && <p className="diagnostic" role="alert">{error}</p>}
     {converted && <><div className="detail-preview"><img src={converted.url} alt="Converted partial time preview"/></div><p>Converted preview — not hardware verified.</p>{converted.omitted.length > 0 && <p className="diagnostic">Not converted: {converted.omitted.join('; ')}</p>}</>}
     {prepared && <>
@@ -89,7 +93,6 @@ export function WatchLibrary(transfer: TransferProps) {
   const busyRef = useRef(false);
   const visible = items.filter(p => filter === 'all' || (filter === 'native' ? ['control','native-candidate'].includes(p.template.kind) : filter === 'conversion' ? ['convert-47','convert-42'].includes(p.template.kind) : ['native-other','unknown'].includes(p.template.kind)));
   const face = visible.find(p => p.id === selected);
-  const reference = items.find(p=>p.template.kind==='control' && p.template.archiveVerified && p.format!=='BIN');
   const locked = transfer.transferring;
 
   async function importFiles(files: File[]) {
@@ -130,7 +133,7 @@ export function WatchLibrary(transfer: TransferProps) {
           <div className="detail-preview">{face.previewUrl?<img src={face.previewUrl} alt={face.previewKind+' preview'}/>:<span>Preview unavailable</span>}</div>
           <h4>{face.filename}</h4><p><strong>{labels[face.template.kind]}</strong></p>
           <p>{face.template.model}{face.template.resolution?' · '+face.template.resolution+' × '+face.template.resolution:''}</p>
-          <TemplateActions key={face.id+':'+(reference?.id??'none')} face={face} reference={reference} canInstall={transfer.canInstall} installReason={transfer.installReason} deviceBusy={transfer.deviceBusy} onInstall={transfer.onInstall}/>
+          <TemplateActions key={face.id} face={face} canInstall={transfer.canInstall} installReason={transfer.installReason} deviceBusy={transfer.deviceBusy} onInstall={transfer.onInstall}/>
           <details className="template-diagnostics"><summary>File details</summary>
             <p>{face.template.detail}</p>
             <p>{face.previewKind==='embedded'?'Embedded preview':face.previewKind==='partial'?'Recovered image, not a complete rendering':'No supported preview recovered'}</p>

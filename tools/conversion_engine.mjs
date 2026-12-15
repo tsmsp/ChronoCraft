@@ -79,8 +79,16 @@ function previewBitmap(data,plan){
   for(let y=0;y<306;y++)for(let x=0;x<306;x++){const i=(Math.floor(y*454/306)*454+Math.floor(x*454/306))*4;out.set(pixels.subarray(i,i+4),(y*306+x)*4);}
   return bitmap(306,306,out);
 }
+// Structural baseline extracted from the owner's original official Heritage ZAB.
+// No original bitmap is embedded. This preserves the previous experimental
+// header semantics; independent identity and hardware compatibility remain open.
+const fromHex=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
+const BASE_DIAL_HEADER='ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01490000001000000030000000';
+const BASE_BACKGROUND='0a0808021204080110011002';
+const BASE_SOURCE_HEADER='554948480200ffffffffff01368e00003b00f3240000d7520500ffffffffffff8c31130000ffffff';
+
 function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
-  if(!heritageMapping(referenceDial,scanDial(referenceDial)))throw Error('Exact Heritage reference layout required');
+  if(referenceDial!==null&&!heritageMapping(referenceDial,scanDial(referenceDial)))throw Error('Exact Heritage reference layout required');
   const plan=parseLegacyClock(data);
   if(plan.omitted.length&&!allowPartial)throw Error('Conversion would omit: '+plan.omitted.join(', ')+'; explicitly opt in to the partial clock experiment');
   const bitmaps=[previewBitmap(data,plan),data.slice(plan.blocks[0].offset,plan.blocks[0].end)];
@@ -96,9 +104,9 @@ function compileDigitalClock(data,referenceDial,{allowPartial=false}={}){
     const text=join([msg(1,image),num(3,0),num(4,p.spacing),num(5,1)]);
     return msg(1,join([num(1,{hour:0,minute:1,second:2}[p.kind]),num(2,1),msg(3,text),...(p.kind==='hour'&&separator?[separator]:[])]));
   });
-  const bg=referenceDial.slice(64,76),time=msg(1,join(entries)),params=join([bg,time]);
+  const bg=referenceDial===null?fromHex(BASE_BACKGROUND):referenceDial.slice(64,76),time=msg(1,join(entries)),params=join([bg,time]);
   const desc=join([msg(1,join([num(1,params.length),num(2,bitmaps.length+1)])),msg(3,num(2,bg.length)),msg(4,join([num(1,bg.length),num(2,time.length)]))]);
-  const head=referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
+  const head=referenceDial===null?fromHex(BASE_DIAL_HEADER):referenceDial.slice(0,48),v=new DataView(head.buffer,head.byteOffset,head.byteLength);
   v.setUint32(36,Math.max(bg.length,time.length),true);v.setUint32(40,desc.length,true);
   const prefix=join([head,desc,params]),tableEnd=prefix.length+4*bitmaps.length,pad=(4-tableEnd%4)%4;
   let at=pad;const offsets=bitmaps.map(b=>{const offset=at;at+=b.length;return le(offset);});
@@ -136,7 +144,7 @@ function inspectConversionInput(bytes){
   return {...plan,resources:blocks.length};
 }
 function convertWatchBinary(bytes,reference,options={}){
-  const data=decodeLegacyDial(bytes),{dial,report}=compileDigitalClock(data,reference.dial,options),source=encodeRawReference(dial,reference.source);
+  const data=decodeLegacyDial(bytes),{dial,report}=compileDigitalClock(data,reference===null?null:reference.dial,options),source=encodeRawReference(dial,reference===null?fromHex(BASE_SOURCE_HEADER):reference.source);
   const b=scanDial(dial)[0],rgba=new Uint8ClampedArray(b.end-b.start);
   for(let i=0;i<rgba.length;i+=4){rgba[i]=dial[b.start+i+2];rgba[i+1]=dial[b.start+i+1];rgba[i+2]=dial[b.start+i];rgba[i+3]=dial[b.start+i+3];}
   return {source,preview:{name:'Converted clock preview',width:b.width,height:b.height,rgba},report:{...report,bytes:source.length,decodedMatchesDial:true}};
